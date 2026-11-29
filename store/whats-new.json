@@ -1,13 +1,13 @@
 {
-  "version": "0.9.2",
+  "version": "0.9.3",
   "locales": {
-    "en": "Improved device, settings and command reliability. Microsoft Store now handles updates. Existing 0.9.1 preferences, including device aliases and connection policies, are migrated automatically.",
-    "de": "Geräte-, Einstellungs- und Befehlsfunktionen wurden zuverlässiger. Updates erfolgen nun über den Microsoft Store. Bestehende Einstellungen aus 0.9.1, einschließlich Geräte-Aliassen und Verbindungsregeln, werden automatisch übernommen.",
-    "fr": "Fiabilité améliorée des appareils, paramètres et commandes. Les mises à jour passent désormais par le Microsoft Store. Les préférences de la version 0.9.1, notamment les alias et les règles de connexion, sont migrées automatiquement.",
-    "es": "Mejoras de fiabilidad en dispositivos, ajustes y comandos. Las actualizaciones ahora se realizan mediante Microsoft Store. Las preferencias de la versión 0.9.1, incluidos los alias y las reglas de conexión, se migran automáticamente.",
-    "ja": "デバイス、設定、コマンドの信頼性を改善しました。更新は Microsoft Store から行います。0.9.1 の設定（デバイスの別名や接続ルールを含む）は自動的に移行されます。",
-    "ko": "장치, 설정 및 명령의 안정성을 개선했습니다. 업데이트는 이제 Microsoft Store에서 제공됩니다. 장치 별칭과 연결 규칙을 포함한 0.9.1 설정은 자동으로 이전됩니다.",
-    "zh-Hans": "提高了设备、设置和命令的可靠性。更新现由 Microsoft Store 提供。0.9.1 的设置（包括设备别名和连接规则）会自动迁移。",
-    "zh-Hant": "改善了裝置、設定和命令的可靠性。更新現在由 Microsoft Store 提供。0.9.1 的設定（包括裝置別名和連線規則）會自動移轉。"
+    "en": "Fixes connections that stay silent: the app now detects when a phone is playing but no sound arrives, and restores audio by itself without reconnecting. \"Restart audio\" under Help does the same on demand. The manual reconnect button is no longer needed and has been removed.",
+    "de": "Behebt stumme Verbindungen: Die App erkennt jetzt, wenn das Handy abspielt, aber kein Ton ankommt, und stellt den Ton selbst wieder her, ohne neu zu verbinden. „Audio neu anstoßen“ unter Hilfe macht dasselbe auf Wunsch. Die Schaltfläche „Neu verbinden“ wird nicht mehr gebraucht und wurde entfernt.",
+    "fr": "Corrige les connexions muettes : l'application détecte désormais qu'un téléphone lit de l'audio sans qu'aucun son n'arrive, et rétablit le son d'elle-même sans reconnexion. « Relancer l'audio » dans l'Aide fait la même chose à la demande. Le bouton de reconnexion manuelle n'est plus nécessaire et a été supprimé.",
+    "es": "Corrige las conexiones que se quedan en silencio: la aplicación detecta ahora cuándo el teléfono reproduce pero no llega sonido, y restablece el audio por sí sola sin volver a conectar. «Reiniciar audio» en Ayuda hace lo mismo cuando lo necesites. El botón de reconexión manual ya no es necesario y se ha eliminado.",
+    "ja": "無音のままになる接続を修正しました。スマートフォンが再生中なのに音が届かない状態をアプリが検出し、再接続なしで自動的に音声を復旧します。ヘルプの「オーディオを再開」から手動でも実行できます。手動の再接続ボタンは不要になったため削除しました。",
+    "ko": "소리가 나지 않는 연결 문제를 수정했습니다. 휴대폰이 재생 중인데 소리가 들리지 않는 상태를 앱이 감지하여 다시 연결하지 않고 자동으로 오디오를 복구합니다. 도움말의 \"오디오 다시 시작\"으로 직접 실행할 수도 있습니다. 수동 다시 연결 버튼은 더 이상 필요하지 않아 제거했습니다.",
+    "zh-Hans": "修复了连接后没有声音的问题：应用现在能检测到手机正在播放但没有声音传入的情况，并在不重新连接的前提下自动恢复音频。也可以在“帮助”中使用“重新启动音频”手动执行。不再需要的手动重新连接按钮已移除。",
+    "zh-Hant": "修正了連線後沒有聲音的問題：應用程式現在能偵測到手機正在播放但沒有聲音傳入的情況，並在不重新連線的情況下自動恢復音訊。也可以在「說明」中使用「重新啟動音訊」手動執行。不再需要的手動重新連線按鈕已移除。"
   }
 }

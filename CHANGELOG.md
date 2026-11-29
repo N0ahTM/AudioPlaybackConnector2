@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-11-29
+
 ### Added
 - Detect a connected device that streams while Windows delivers no audio, and restart the capture path automatically by briefly muting and unmuting its audio session. No Bluetooth reconnect is needed. The same restart runs once after each connection while nothing is audible, and is available as **Help > Restart audio** and `apc2ctl refresh-audio` ([#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1)).
 
@@ -17,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Preserve fatal exception details when handing crashes to Windows Error Reporting, while retaining best-effort local crash artifacts. Windows diagnostic consent and policy still apply.
 - Require matching x64/ARM64 executable symbols in Store uploads and retain verified diagnostic uploads for 90 days in CI.
+
+### Known limitations
+- Silent connections are caused by the Windows Bluetooth audio driver; the app works around them. If a device stays silent, use **Help > Restart audio** ([#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1)).
+- Windows may ignore per-app output routing for A2DP sink audio ([#13](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/13)).
 
 ## [0.9.2] - 2026-09-23
 

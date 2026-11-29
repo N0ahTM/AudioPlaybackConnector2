@@ -29,6 +29,8 @@ Opening the raw `.msixbundle` does not associate the installation with the App I
 
 Privacy mode redacts device names and IDs. Crash dumps remain local unless you share them and may contain sensitive memory, so review them first.
 
+The app also hands fatal faults to Windows Error Reporting (WER), preserving the original exception record/context when available. Windows diagnostic settings, consent and organization policy control Microsoft's collection and submission; the app does not override them. Local crash files are separate from WER reports. A local dump does not prove that Partner Center received a report, and missing Store details do not mean there was no crash.
+
 ## A connection drops unexpectedly
 
 Record the time of the drop, whether audio was playing, and whether the phone, Bluetooth adapter, or PC changed power state. Include your Windows build, app version, and whether reconnect is enabled globally or for that device. Copy diagnostics soon after the event; a successful reconnect alone does not identify what caused the loss.
@@ -40,6 +42,31 @@ Use the circular-arrow action for an explicit reconnect. Clicking the connected 
 Before reconnecting, note the time, check whether the source's playback position advances, and confirm its selected audio output. Check the Windows output and volume mixer for mute or volume changes, then copy the app diagnostics from **Help**. Include the approximate pause duration and whether the source was locked or either device changed power state.
 
 The connected indicator reports connection state; it does not measure audible playback. A successful retry does not rule out an intermittent failure. Use the circular-arrow action to reconnect after collecting the details. The cause of the reported intermittent pause/resume failure is still under investigation.
+
+## Collect Bluetooth audio and sleep diagnostics
+
+From a checkout, use 64-bit PowerShell 7 to capture each stage separately:
+
+```powershell
+pwsh ./scripts/test/capture-bluetooth-diagnostics.ps1 -Phase before-connect -SourceModel 'Phone model' -SourceOS 'OS version' -Observation 'Source paused; PC unlocked'
+```
+
+The collector reads the running packaged app's status and device list, Windows/build and Bluetooth driver information, audio endpoints, power settings/requests, and the last 300 lines of available app logs. It does not connect devices, start/stop the app, record audio, change power settings, or upload results. Snapshots go to `%LOCALAPPDATA%\AudioPlaybackConnector2-Diagnostics`; use `-OutputDirectory` to choose another location. Run as administrator **under the same user account** to capture `powercfg /requests`. Check `snapshot.json` for failed commands: an unavailable request list does not mean there are no requests. Review identifiers and log excerpts before sharing; this external collector does not apply the app's privacy-mode redaction.
+
+Test the following scenarios separately, noting audible sound and the source's playback progress in `-Observation`:
+
+| Scenario | Snapshot phases and observations |
+| --- | --- |
+| First connection without sound | Before connecting, after connection while playing, during failure, after explicit reconnect |
+| No sound after a pause | Playing, paused (record duration), resumed, during failure, after explicit reconnect |
+| Automatic sleep does not occur | Before connection, playing, paused, after disconnect, after exiting the app; record configured idle timeout, AC/battery and supported sleep states |
+| Lock, suspend/resume and multiple sources | Before/after each transition; record which source plays and repeat disconnect/reconnect with two sources |
+
+Collect the failing state **before** trying a workaround. Record whether the A2DP Sink endpoint/session appears in the Windows volume mixer; endpoint enumeration alone does not establish that its audio session exists or that sound is audible. Endpoint `State` values are 1 active, 2 disabled, 4 not present, and 8 unplugged. `NameError` preserves failures to read names of stale endpoints without hiding other endpoints. Log timestamps may predate the test; old logs are not evidence of current events.
+
+Compare requests after disconnect and app exit with the pre-connection baseline, including the request's owner. Distinguish automatic standby, explicit suspend, Modern Standby (S0), and hibernation (S4). A disabled hibernation feature or an idle timeout of Never cannot reproduce failure to enter that state automatically. Do not use `powercfg /requestsoverride` to mask a suspected leak; this collector only lists existing overrides. See Microsoft's [powercfg reference](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options).
+
+Mute/unmute is an inconsistently reported workaround. Use the existing explicit reconnect after capturing evidence; silence alone is not a reason to add automatic reconnect. A VM can supplement lifecycle testing, but Bluetooth acceptance requires the real adapter/audio path, and guest sleep results do not establish host Modern Standby behavior. Leave unperformed hardware cases marked pending.
 
 ## A2DP Sink audio always plays through the default output device
 

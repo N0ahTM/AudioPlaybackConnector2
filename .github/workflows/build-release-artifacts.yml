@@ -264,6 +264,8 @@ jobs:
         }
 
         $extractRoot = Join-Path $env:RUNNER_TEMP 'store-upload-contents'
+        python scripts/release/verify-store-symbols.py $uploads[0].FullName --report "$env:RUNNER_TEMP/store-symbol-identities.json"
+        if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
         [IO.Compression.ZipFile]::ExtractToDirectory($uploads[0].FullName, $extractRoot)
         $bundles = @(Get-ChildItem $extractRoot -Recurse -File -Filter '*.msixbundle')
         if ($bundles.Count -ne 1) {
@@ -282,6 +284,16 @@ jobs:
 
         "PATH=$($uploads[0].FullName)" >> $env:GITHUB_OUTPUT
         "NAME=$($uploads[0].Name)" >> $env:GITHUB_OUTPUT
+
+    - name: Archive verified Store binaries and matching symbols
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: AudioPlaybackConnector2-diagnostics-${{ inputs.package_version }}
+        path: |
+          ${{ steps.store-upload.outputs.PATH }}
+          ${{ runner.temp }}/store-symbol-identities.json
+        if-no-files-found: error
+        retention-days: 90
 
     - name: Extract changelog
       id: changelog

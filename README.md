@@ -48,7 +48,7 @@ The Store provides signed x64/ARM64 packages, dependencies and automatic updates
 
 ## Privacy and Crash Reports
 
-Settings stay in the current user profile. Version 0.9.1 preferences migrate on upgrade; unsupported or damaged files are preserved before defaults are used. The app sends no telemetry or update queries. Privacy mode redacts known device details; CLI `--raw` explicitly requests real identifiers. Reports and minidumps remain local unless shared; minidumps may contain sensitive memory.
+Settings stay in the current user profile. Version 0.9.1 preferences migrate on upgrade; unsupported or damaged files are preserved before defaults are used. The app sends no usage telemetry or update queries. Privacy mode redacts known device details; CLI `--raw` explicitly requests real identifiers. App-created reports and minidumps remain local unless shared; minidumps may contain sensitive memory. Windows Error Reporting handles fatal faults separately under your Windows diagnostic consent and policy.
 
 ## Documentation
 

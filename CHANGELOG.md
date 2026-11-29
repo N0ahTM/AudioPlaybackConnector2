@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Preserve fatal exception details when handing crashes to Windows Error Reporting, while retaining best-effort local crash artifacts. Windows diagnostic consent and policy still apply.
+- Require matching x64/ARM64 executable symbols in Store uploads and retain verified diagnostic uploads for 90 days in CI.
+
 ## [0.9.2] - 2026-09-23
 
 ### Added

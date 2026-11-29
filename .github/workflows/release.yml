@@ -330,6 +330,8 @@ jobs:
         if ($bundles.Count -ne 1) {
           throw "Expected exactly one MSIX bundle inside the upload file, found $($bundles.Count)."
         }
+        python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName --report "$env:RUNNER_TEMP/store-symbol-identities.json"
+        if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
         ./store-automation/scripts/release/verify-msix-bundle.ps1 `
           -BundlePath $bundles[0].FullName `
           -ExpectedPackageVersion '${{ needs.version.outputs.package_version }}' `
@@ -349,9 +351,11 @@ jobs:
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: AudioPlaybackConnector2-store-${{ needs.version.outputs.package_version }}
-        path: ${{ steps.store-upload.outputs.PATH }}
+        path: |
+          ${{ steps.store-upload.outputs.PATH }}
+          ${{ runner.temp }}/store-symbol-identities.json
         if-no-files-found: error
-        retention-days: 30
+        retention-days: 90
 
   publish-release:
     runs-on: ubuntu-24.04
@@ -492,6 +496,9 @@ jobs:
         if ($uploads.Count -ne 1) {
           throw "Expected exactly one .msixupload file, found $($uploads.Count)."
         }
+
+        python ./scripts/release/verify-store-symbols.py $uploads[0].FullName
+        if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
 
         $extractRoot = Join-Path $env:RUNNER_TEMP 'store-upload-contents'
         [IO.Compression.ZipFile]::ExtractToDirectory($uploads[0].FullName, $extractRoot)

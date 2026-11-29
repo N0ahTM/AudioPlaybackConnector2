@@ -42,8 +42,9 @@ struct FakeWorld {
     std::size_t Observations = 0;
     bool ThrowOnObserve = false;
     bool FailMute = false;
-    std::binary_semaphore* EnteredObserve = nullptr;
-    std::binary_semaphore* ReleaseObserve = nullptr;
+    // Owned by the world so that no address of a test local outlives its scope.
+    std::shared_ptr<std::binary_semaphore> EnteredObserve;
+    std::shared_ptr<std::binary_semaphore> ReleaseObserve;
 
     std::function<void()> Wake;
     std::optional<std::chrono::milliseconds> Armed;
@@ -85,8 +86,8 @@ public:
     explicit FakePlatform(std::shared_ptr<FakeWorld> world) : m_world(std::move(world)) {}
 
     [[nodiscard]] AudioStreamObservation Observe(std::wstring const& deviceId) override {
-        std::binary_semaphore* entered = nullptr;
-        std::binary_semaphore* release = nullptr;
+        std::shared_ptr<std::binary_semaphore> entered;
+        std::shared_ptr<std::binary_semaphore> release;
         AudioStreamObservation observation;
         {
             std::scoped_lock lock(m_world->Mutex);
@@ -295,16 +296,16 @@ void TestManualRequestAndMultipleDevices() {
 void TestStopWaitsForTheRunningWake() {
     Fixture f;
     f.SetSample(L"a", c_playing);
-    std::binary_semaphore entered{0};
-    std::binary_semaphore release{0};
+    auto const entered = std::make_shared<std::binary_semaphore>(0);
+    auto const release = std::make_shared<std::binary_semaphore>(0);
     {
         std::scoped_lock lock(f.World->Mutex);
-        f.World->EnteredObserve = &entered;
-        f.World->ReleaseObserve = &release;
+        f.World->EnteredObserve = entered;
+        f.World->ReleaseObserve = release;
     }
     f.Watchdog->Reconcile({L"a"});
     std::thread wake([&] { f.World->Fire(); });
-    entered.acquire();
+    entered->acquire();
     std::atomic_bool stopped = false;
     std::thread stop([&] {
         f.Watchdog->Stop();
@@ -314,10 +315,10 @@ void TestStopWaitsForTheRunningWake() {
     Check(!stopped.load(), "stop must wait for the admitted wake");
     {
         std::scoped_lock lock(f.World->Mutex);
-        f.World->EnteredObserve = nullptr;
-        f.World->ReleaseObserve = nullptr;
+        f.World->EnteredObserve.reset();
+        f.World->ReleaseObserve.reset();
     }
-    release.release();
+    release->release();
     wake.join();
     stop.join();
     Check(stopped.load(), "stop must return once the wake has finished");

@@ -75,8 +75,8 @@ std::wstring Localize(std::string_view key) {
         {"Command_ConnectFailed", L"Connect failed: {0}"},
         {"Command_DisconnectSucceeded", L"Disconnected: {0}"},
         {"Command_DisconnectFailed", L"Disconnect failed: {0}"},
-        {"Command_ReconnectSucceeded", L"Reconnected: {0}"},
-        {"Command_ReconnectFailed", L"Reconnect failed: {0}"},
+        {"Command_AudioRefreshRequested", L"Audio restart requested"},
+        {"Command_AudioRefreshFailed", L"Audio restart failed"},
         {"Command_DefaultSet", L"Default set: {0}"},
         {"Command_DefaultCleared", L"Default cleared"},
         {"Command_AliasSet", L"Alias {0} -> {1}"},
@@ -84,7 +84,6 @@ std::wstring Localize(std::string_view key) {
         {"Command_AliasCleared", L"Alias cleared: {0}"},
         {"Command_AliasClearFailed", L"Alias clear failed: {0}"},
         {"Command_DisconnectAllSucceeded", L"All disconnected"},
-        {"Command_ReconnectAllSucceeded", L"All reconnected"},
     };
     if (auto found = resources.find(std::string(key)); found != resources.end()) return found->second;
     return std::wstring(key.begin(), key.end());
@@ -186,8 +185,7 @@ void TestMappingsUseConcreteOwners() {
           "alias disconnect must mutate the resolved concrete session");
     apc::tests::device::CompleteCloseAndCooldown(*harness.Fixture.Devices,
                                                  harness.Fixture.Devices->ConnectionAccess->LastConnection);
-    for (auto command :
-         {CommandType::DefaultClear, CommandType::AliasClear, CommandType::DisconnectAll, CommandType::ReconnectAll}) {
+    for (auto command : {CommandType::DefaultClear, CommandType::AliasClear, CommandType::DisconnectAll}) {
         auto request = command == CommandType::AliasClear ? MakeRequest(command, TargetKind::Id, L"device-a")
                                                           : MakeRequest(command);
         Check(harness.Adapter.Handle(request, {}, apc::control::DeadlineAfter(1000)).Code == ExitCode::Success,
@@ -200,9 +198,12 @@ void TestInvalidRequestsAndCompatibilityGrammar() {
     auto const before = harness.Fixture.Settings->Snapshot().Revision;
     for (auto const& request : {MakeRequest(CommandType::Status, TargetKind::Id, L"device-a"),
                                 MakeRequest(CommandType::AliasSet, TargetKind::Id, L"device-a"),
-                                MakeRequest(CommandType::ToggleLast)}) {
+                                MakeRequest(CommandType::ToggleLast),
+                                MakeRequest(CommandType::RefreshAudio, TargetKind::Id),
+                                MakeRequest(static_cast<CommandType>(5), TargetKind::Id, L"device-a"),
+                                MakeRequest(static_cast<CommandType>(8))}) {
         Check(harness.Adapter.Handle(request, {}, apc::control::DeadlineAfter(1000)).Code == ExitCode::InvalidRequest,
-              "invalid wire grammar must be rejected before application actions");
+              "invalid wire grammar and the retired reconnect commands must be rejected before application actions");
     }
     Check(harness.Fixture.Settings->Snapshot().Revision == before, "invalid requests must not mutate settings");
     std::wstring invalidUtf16(1, static_cast<wchar_t>(0xD800));
@@ -224,10 +225,10 @@ void TestControllerPreDispatchTerminationIsUnavailableForEveryCommand() {
                                         MakeRequest(CommandType::AliasClear, TargetKind::Id, L"device-a"),
                                         MakeRequest(CommandType::Connect, TargetKind::Id, L"device-a"),
                                         MakeRequest(CommandType::Disconnect, TargetKind::Id, L"device-a"),
-                                        MakeRequest(CommandType::Reconnect, TargetKind::Id, L"device-a"),
+                                        MakeRequest(CommandType::RefreshAudio, TargetKind::Id, L"device-a"),
                                         MakeRequest(CommandType::ToggleLast, TargetKind::Default),
                                         MakeRequest(CommandType::DisconnectAll),
-                                        MakeRequest(CommandType::ReconnectAll)};
+                                        MakeRequest(CommandType::RefreshAudio)};
     Harness harness;
     auto const revision = harness.Fixture.Settings->Snapshot().Revision;
     std::stop_source stop;
@@ -452,16 +453,16 @@ void TestResultExitMappingAndGoldenTextJsonPrivacy() {
 
     harness.Result = {};
     harness.Result.Code = AppResultCode::Indeterminate;
-    harness.Result.Reason = AppOutcomeReason::ReconnectFailed;
+    harness.Result.Reason = AppOutcomeReason::AudioRefreshUnavailable;
     harness.Result.Target =
         apc::app::AppTargetSnapshot{L"device-a", L"Headphones", L"Desk", L"Desk", true, false, true};
-    harness.Result.Command = AppCommandKind::ReconnectAll;
-    auto reconnectAllFailure =
-        harness.FormatStarted(MakeRequest(CommandType::ReconnectAll, TargetKind::None, {}, CommandFlagJson));
-    Check(reconnectAllFailure.Code == ExitCode::Indeterminate &&
-              reconnectAllFailure.Payload.find(L"\"action\":\"reconnect-all\"") != std::wstring::npos &&
-              reconnectAllFailure.Payload.find(L"Reconnect failed: Desk") != std::wstring::npos,
-          "reconnect-all failures must preserve the operation action and localized target message");
+    harness.Result.Command = AppCommandKind::RefreshAudio;
+    auto refreshAudioFailure =
+        harness.FormatStarted(MakeRequest(CommandType::RefreshAudio, TargetKind::None, {}, CommandFlagJson));
+    Check(refreshAudioFailure.Code == ExitCode::Indeterminate &&
+              refreshAudioFailure.Payload.find(L"\"action\":\"refresh-audio\"") != std::wstring::npos &&
+              refreshAudioFailure.Payload.find(L"Audio restart failed") != std::wstring::npos,
+          "refresh-audio failures must preserve the operation action and the localized message");
 
     const std::wstring longId(600, L'x');
     harness.Result = {};

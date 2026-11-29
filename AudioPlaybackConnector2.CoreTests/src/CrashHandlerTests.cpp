@@ -27,6 +27,61 @@ std::string Read(std::filesystem::path const& path) {
     std::ifstream stream(path, std::ios::binary);
     return {std::istreambuf_iterator<char>{stream}, {}};
 }
+
+// A debugger observes the same second-chance fault that fail-fast hands to WER
+// on an undebugged machine. This needs neither registry changes nor uploads.
+void CheckWerHandoff(std::filesystem::path const& executable,
+                     std::filesystem::path const& directory,
+                     bool expectFault) {
+    std::filesystem::create_directories(directory);
+    auto command = std::format(L"\"{}\" --crash-child {} \"{}\"",
+                               executable.wstring(),
+                               expectFault ? L"terminate" : L"silent-terminate",
+                               directory.wstring());
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    const auto started = CreateProcessW(executable.c_str(),
+                                        command.data(),
+                                        nullptr,
+                                        nullptr,
+                                        FALSE,
+                                        DEBUG_ONLY_THIS_PROCESS | CREATE_NO_WINDOW,
+                                        nullptr,
+                                        nullptr,
+                                        &startup,
+                                        &process);
+    Check(started, "start debugger-observed fatal child");
+    if (!started) return;
+    wil::unique_handle processHandle(process.hProcess);
+    wil::unique_handle threadHandle(process.hThread);
+    bool secondChance = false;
+    bool exited = false;
+    const auto deadline = GetTickCount64() + 30000;
+    while (!exited && GetTickCount64() < deadline) {
+        DEBUG_EVENT event{};
+        if (!WaitForDebugEvent(&event, 250)) continue;
+        DWORD disposition = DBG_CONTINUE;
+        if (event.dwDebugEventCode == CREATE_PROCESS_DEBUG_EVENT && event.u.CreateProcessInfo.hFile)
+            CloseHandle(event.u.CreateProcessInfo.hFile);
+        if (event.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT && event.u.LoadDll.hFile) CloseHandle(event.u.LoadDll.hFile);
+        if (event.dwDebugEventCode == EXCEPTION_DEBUG_EVENT) {
+            const auto code = event.u.Exception.ExceptionRecord.ExceptionCode;
+            if (event.u.Exception.dwFirstChance == 0 && code == 0xE0000001) secondChance = true;
+            disposition = code == EXCEPTION_BREAKPOINT && event.u.Exception.dwFirstChance != 0
+                              ? DBG_CONTINUE
+                              : DBG_EXCEPTION_NOT_HANDLED;
+        }
+        exited = event.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT;
+        Check(ContinueDebugEvent(event.dwProcessId, event.dwThreadId, disposition), "continue debug event");
+    }
+    if (!exited) {
+        TerminateProcess(processHandle.get(), 84);
+        DebugActiveProcessStop(process.dwProcessId);
+        WaitForSingleObject(processHandle.get(), 5000);
+    }
+    Check(exited, "WER handoff child exits within deadline");
+    Check(secondChance == expectFault, "fail-fast exposes a second-chance fault; direct termination does not");
+}
 } // namespace
 
 /*------------------------------------------------------------------------------------------------------------*/
@@ -78,6 +133,7 @@ int RunCrashHandlerChild() {
         if (!logger.Shutdown(std::chrono::seconds(5))) return 82;
     }
     util::crash::CrashHandlers owner(emergency);
+    if (mode == L"silent-terminate") TerminateProcess(GetCurrentProcess(), 0xE0000001);
     if (mode == L"terminate") std::terminate();
     if (mode == L"abort") std::raise(SIGABRT);
     if (mode == L"invalid") _invalid_parameter_noinfo();
@@ -94,6 +150,8 @@ int RunCrashHandlerTests() {
     const auto root = std::filesystem::temp_directory_path() /
                       std::format(L"APC-CrashTests-{}-{}", GetCurrentProcessId(), GetTickCount64());
     const auto executable = std::filesystem::path(wil::GetModuleFileNameW<std::wstring>());
+    CheckWerHandoff(executable, root / L"silent-baseline", false);
+    CheckWerHandoff(executable, root / L"wer-handoff", true);
     struct Case {
         wchar_t const* Mode;
         DWORD ExitCode;

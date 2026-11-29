@@ -132,6 +132,15 @@
     <ClInclude Include="..\AudioPlaybackConnector2\include\control\Win32CommandTransport.hpp">
       <Filter>Headers\Control</Filter>
     </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamPlatform.hpp">
+      <Filter>Headers\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamRecoveryPolicy.hpp">
+      <Filter>Headers\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamWatchdog.hpp">
+      <Filter>Headers\Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\DeviceId.hpp">
       <Filter>Headers\Core</Filter>
     </ClInclude>
@@ -261,6 +270,12 @@
     <ClCompile Include="..\AudioPlaybackConnector2\src\control\Win32CommandTransport.cpp">
       <Filter>Source\Control</Filter>
     </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\AudioStreamRecoveryPolicy.cpp">
+      <Filter>Source\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\AudioStreamWatchdog.cpp">
+      <Filter>Source\Core</Filter>
+    </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\DeviceService.cpp">
       <Filter>Source\Core</Filter>
     </ClCompile>
@@ -283,6 +298,9 @@
       <Filter>Source\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\TrayTooltipBuilder.cpp">
+      <Filter>Source\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\WindowsAudioStreamPlatform.cpp">
       <Filter>Source\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\services\CommandLineControlServer.cpp">

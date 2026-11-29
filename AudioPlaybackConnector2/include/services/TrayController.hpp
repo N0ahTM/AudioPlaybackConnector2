@@ -149,6 +149,8 @@ private:
         Closing,
     };
     std::atomic<PickerFlyoutState> m_pickerFlyoutState{PickerFlyoutState::Closed};
+    // UI thread only: when the current open request started, for the ignored-request diagnostic.
+    ULONGLONG m_pickerOpenRequestedTick = 0;
     std::atomic_uint64_t m_pickerOpenedGeneration{0};
     std::mutex m_pickerOpenedMutex;
     std::condition_variable_any m_pickerOpenedChanged;

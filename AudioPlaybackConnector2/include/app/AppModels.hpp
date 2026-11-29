@@ -134,10 +134,9 @@ enum class AppCommandKind {
     ClearAlias,
     Connect,
     Disconnect,
-    Reconnect,
     ToggleLast,
     DisconnectAll,
-    ReconnectAll
+    RefreshAudio
 };
 
 // A tray primary activation toggles an already-open picker, while a control
@@ -177,8 +176,6 @@ enum class AppOutcomeReason {
     ConnectFailed,
     DisconnectSucceeded,
     DisconnectFailed,
-    ReconnectSucceeded,
-    ReconnectFailed,
     ShowOpened,
     SettingsOpened,
     DefaultSet,
@@ -188,7 +185,8 @@ enum class AppOutcomeReason {
     AliasCleared,
     AliasClearFailed,
     DisconnectAllSucceeded,
-    ReconnectAllSucceeded,
+    AudioRefreshRequested,
+    AudioRefreshUnavailable,
     NotReady,
     TargetRequired,
     TargetNotFound,

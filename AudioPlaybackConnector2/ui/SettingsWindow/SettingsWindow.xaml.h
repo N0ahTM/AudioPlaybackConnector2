@@ -35,6 +35,8 @@ struct SettingsWindow : SettingsWindowT<SettingsWindow> {
                                      winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
     void OpenBluetoothSettingsButton_Click(winrt::Windows::Foundation::IInspectable const& sender,
                                            winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
+    void RefreshAudioButton_Click(winrt::Windows::Foundation::IInspectable const& sender,
+                                  winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
     void OpenLogFolderButton_Click(winrt::Windows::Foundation::IInspectable const& sender,
                                    winrt::Microsoft::UI::Xaml::RoutedEventArgs const& e);
     void CopyDiagnosticsButton_Click(winrt::Windows::Foundation::IInspectable const& sender,

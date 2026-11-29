@@ -59,9 +59,8 @@ double DevicePickerWidth(bool showGlobalActions, StringResources const& strings)
                                 measureText(strings.Get("DeviceOptions_Reconnect"))});
     auto desiredWidth = std::clamp(labelWidth + 100.0, 280.0, c_pickerMaxWidth);
     if (showGlobalActions) {
-        auto actionWidth =
-            std::max(measureText(strings.Get("DisconnectAll"), 12.0), measureText(strings.Get("ReconnectAll"), 12.0));
-        desiredWidth = std::max(desiredWidth, 2.0 * actionWidth + c_globalActionsChromeWidth);
+        auto actionWidth = measureText(strings.Get("DisconnectAll"), 12.0);
+        desiredWidth = std::max(desiredWidth, actionWidth + c_globalActionsChromeWidth);
     }
     return std::clamp(desiredWidth, c_pickerMinWidth, c_pickerMaxWidth);
 }
@@ -90,11 +89,6 @@ DevicePickerView::DevicePickerView() {
     DisconnectAllButton().Click([weak](auto const& sender, auto const& args) {
         if (auto self = weak.get()) {
             self->OnDisconnectAllClicked(sender, args);
-        }
-    });
-    ReconnectAllButton().Click([weak](auto const& sender, auto const& args) {
-        if (auto self = weak.get()) {
-            self->OnReconnectAllClicked(sender, args);
         }
     });
     BackButton().Click([weak](auto const&, auto const&) {
@@ -293,12 +287,9 @@ void DevicePickerView::ApplyLanguage() {
     TitleText().Text(winrt::hstring(m_strings->Get("TrayMenu_SelectDevice")));
     auto closeText = winrt::hstring(m_strings->Get("Close"));
     auto disconnectAllText = winrt::hstring(m_strings->Get("DisconnectAll"));
-    auto reconnectAllText = winrt::hstring(m_strings->Get("ReconnectAll"));
     apc::ui::SetButtonLabel(CloseButton(), closeText);
     DisconnectAllText().Text(disconnectAllText);
-    ReconnectAllText().Text(reconnectAllText);
     apc::ui::SetButtonLabel(DisconnectAllButton(), disconnectAllText);
-    apc::ui::SetButtonLabel(ReconnectAllButton(), reconnectAllText);
     apc::ui::SetButtonLabel(BackButton(), winrt::hstring(m_strings->Get("DeviceOptions_Back")));
     apc::ui::SetButtonLabel(SettingsButton(), winrt::hstring(m_strings->Get("Settings_Title")));
     apc::ui::SetButtonLabel(
@@ -564,8 +555,6 @@ ListViewItem DevicePickerView::BuildDeviceListItem(apc::device_picker::DeviceSna
     grid.ColumnDefinitions().Append(ColumnDefinition());
     grid.ColumnDefinitions().Append(ColumnDefinition());
     grid.ColumnDefinitions().GetAt(1).Width(GridLengthHelper::Auto());
-    grid.ColumnDefinitions().Append(ColumnDefinition());
-    grid.ColumnDefinitions().GetAt(2).Width(GridLengthHelper::Auto());
 
     auto weak = get_weak();
     auto id = winrt::hstring(device.Id);
@@ -656,24 +645,12 @@ ListViewItem DevicePickerView::BuildDeviceListItem(apc::device_picker::DeviceSna
     primary.Content(primaryContent);
     grid.Children().Append(primary);
 
-    if (device.IsConnected) {
-        auto reconnectBtn = CreateIconButton(L"\xE72C",
-                                             winrt::hstring(m_strings->Get("Reconnect")),
-                                             apc::ui::TryThemeBrush(L"TextFillColorPrimaryBrush"));
-        reconnectBtn.IsEnabled(!isBusy);
-        reconnectBtn.Click([weak, id](auto const&, auto const&) {
-            if (auto self = weak.get()) self->OnDeviceReconnectClicked(id);
-        });
-        Grid::SetColumn(reconnectBtn, 1);
-        grid.Children().Append(reconnectBtn);
-    }
-
     auto optionsButton = CreateIconButton(
         L"\xE712", winrt::hstring(std::format(L"{}: {}", m_strings->Get("DeviceOptions_Title"), device.DisplayName)));
     optionsButton.Click([weak, id](auto const&, auto const&) {
         if (auto self = weak.get()) self->ShowDeviceOptions(std::wstring(id));
     });
-    Grid::SetColumn(optionsButton, 2);
+    Grid::SetColumn(optionsButton, 1);
     grid.Children().Append(optionsButton);
     item.Content(grid);
     item.Tag(box_value(winrt::hstring(device.Id)));
@@ -683,7 +660,6 @@ ListViewItem DevicePickerView::BuildDeviceListItem(apc::device_picker::DeviceSna
 void DevicePickerView::ApplyGlobalActionState(bool visible, bool enabled) {
     GlobalActionsPanel().Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
     DisconnectAllButton().IsEnabled(visible && enabled);
-    ReconnectAllButton().IsEnabled(visible && enabled);
 }
 
 void DevicePickerView::SetRefreshIndicators(bool refreshing, bool blockingRefresh) {
@@ -712,26 +688,10 @@ void DevicePickerView::OnDeviceToggle(winrt::hstring const& id) {
     if (m_onClose) m_onClose();
 }
 
-void DevicePickerView::OnDeviceReconnectClicked(winrt::hstring const& id) {
-    auto controller = m_appController.lock();
-    auto target = apc::app::DeviceSelector::ById(std::wstring_view(id));
-    if (!controller || !target) return;
-    if (m_onClose) m_onClose();
-    static_cast<void>(controller->Reconnect(*target, apc::app::AppCommandContext::Detached()));
-}
-
 void DevicePickerView::OnDisconnectAllClicked(winrt::Windows::Foundation::IInspectable const&,
                                               winrt::Microsoft::UI::Xaml::RoutedEventArgs const&) {
     if (auto controller = m_appController.lock()) {
         static_cast<void>(controller->DisconnectAll(apc::app::AppCommandContext::Detached()));
-        RenderDeviceList();
-    }
-}
-
-void DevicePickerView::OnReconnectAllClicked(winrt::Windows::Foundation::IInspectable const&,
-                                             winrt::Microsoft::UI::Xaml::RoutedEventArgs const&) {
-    if (auto controller = m_appController.lock()) {
-        static_cast<void>(controller->ReconnectAll(apc::app::AppCommandContext::Detached()));
         RenderDeviceList();
     }
 }

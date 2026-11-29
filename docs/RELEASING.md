@@ -43,6 +43,8 @@ Review:
 - [ ] Bundle, appinstaller, certificate, exact framework dependencies and `AudioPlaybackConnector2_SBOM.zip` present.
 - [ ] Each embedded app MSIX has LICENSE and THIRD_PARTY_NOTICES.md exactly once, SHA256-identical to checkout. Both channels enforce this (`pwsh ./scripts/test-package-notices.ps1`).
 - [ ] Shared app/CLI EXE bytes across channels, separate identities; complete SBOM/hash and attestation gates pass. Offline fixtures alone do not verify signed attestations.
+- [ ] `python scripts/release/verify-store-symbols.py <upload.msixupload> --report <report.json>` passes: both app and CLI EXEs in x64/ARM64 packages have matching PDB GUID/age identities inside `.appxsym`. A `store_only` republish of a tag from before symbol packaging skips this check with a workflow warning, because that tag cannot produce matching symbols. Release compilations generate full debug information; Store packaging enables symbol upload explicitly. Missing/mismatched symbols block build and submission.
+- [ ] Archive the verified diagnostic `.msixupload` before the 90-day CI artifact expires. It contains the exact packaged binaries and matching symbols; keep it for the supported lifetime of that version. A rebuild is not a substitute for the original PDB. The ordinary release drop still has its separate 30-day promotion retention.
 
 Never move/recreate a published tag; source/metadata corrections require a new version.
 
@@ -62,6 +64,10 @@ A public-asset/feed deployment failure returns the GitHub release to draft; corr
 ## Store-only retry
 
 `store_only=true` requires an already-public GitHub release and the same tag. Rebuild Store-linked package from that tag with current verification logic; read store/whats-new.json from the tag. Do not republish GitHub/feed or change product code/content/notes; those require a patch release.
+
+## Crash diagnosis
+
+Partner Center's `Uncategorized`/`Unknown` aggregate means detailed failure data was not available; it does not by itself establish a registration or symbol-upload defect. Microsoft distinguishes this from `!unknown` within a failure name, which can indicate missing symbols. Privacy settings, incomplete dumps and collection limits can leave reports unclassified even with matching PDBs. Preserve exact release symbols and investigate a local dump when available; symbols cannot reconstruct an uncollected crash. See [Health failure details](https://learn.microsoft.com/en-us/partner-center/insights/health-report#failures), [WER behavior](https://learn.microsoft.com/en-us/windows/win32/wer/using-wer) and [fail-fast reporting](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-raisefailfastexception).
 
 ## Secret maintenance
 

@@ -15,7 +15,7 @@ The icon shows idle/connecting/connected/error. Repeated actions are guarded whi
 
 ## Device picker
 
-Click a device to connect/disconnect; use its circular arrow for a disconnect/connect cycle. With multiple connections, bulk reconnect/disconnect is available. **…** opens device options; the back arrow returns.
+Click a device to connect/disconnect. With multiple connections, bulk disconnect is available. **…** opens device options; the back arrow returns.
 
 ## Device options
 
@@ -37,7 +37,7 @@ Open the picker gear or tray Settings: language, Windows startup, connection pol
 
 Privacy mode redacts known names, aliases, IDs and local user paths where possible. CLI `--raw` requests underlying identifiers. Tray **Help** / Settings **? Help** opens diagnostics and logs. Review reports before sharing; minidumps may contain sensitive memory and remain local unless uploaded.
 
-The app sends no telemetry and performs no update checks. Microsoft Store or Windows App Installer handles updates; direct MSIX installations require manual updates.
+The app sends no usage telemetry and performs no update checks. Windows Error Reporting handles fatal faults according to Windows diagnostic consent and policy; the app's own crash files remain local unless shared. Microsoft Store or Windows App Installer handles updates; direct MSIX installations require manual updates.
 
 ## Automation
 

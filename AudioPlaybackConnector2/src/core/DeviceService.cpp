@@ -293,7 +293,7 @@ struct DeviceService::State : std::enable_shared_from_this<DeviceService::State>
                 result.OperationEpoch = existing->second->Snapshot().OperationEpoch;
             }
         }
-        if ((command == DeviceCommandKind::Connect || command == DeviceCommandKind::Reconnect) &&
+        if (command == DeviceCommandKind::Connect &&
             (kind == DeviceCommandResultKind::Accepted || kind == DeviceCommandResultKind::Coalesced)) {
             auto completion = std::make_shared<DeviceOperationCompletion>();
             completion->Owner = shared_from_this();
@@ -497,58 +497,25 @@ DeviceCommandResult DeviceService::Disconnect(std::wstring deviceId) {
                                      .DeviceId = std::move(deviceId)};
 }
 
-DeviceCommandResult DeviceService::Reconnect(std::wstring deviceId) {
-    auto state = m_state;
-    if (!state || deviceId.empty())
-        return {.Command = DeviceCommandKind::Reconnect, .Kind = DeviceCommandResultKind::Rejected};
-    auto result = std::make_shared<DeviceCommandResult>();
-    auto const ran = state->Post([state, deviceId, result] {
-        if (state->IsShutdown || state->IsSuspended) {
-            *result = state->Result(DeviceCommandKind::Reconnect, DeviceCommandResultKind::Rejected, deviceId);
-            return;
-        }
-        auto session = state->GetOrCreateSession(deviceId);
-        auto const supersedesPowerTransitionRecovery = session->IsSuspended();
-        state->PowerTransitionRecoveryEpochs.erase(deviceId);
-        auto const snapshot = session->Snapshot();
-        if (session->IsBusy() && snapshot.State == DeviceLifecycleState::Disconnecting &&
-            !supersedesPowerTransitionRecovery) {
-            *result = state->Result(DeviceCommandKind::Reconnect, DeviceCommandResultKind::Rejected, deviceId);
-            return;
-        }
-        auto const operationEpoch = snapshot.OperationEpoch;
-        session->Connect(DeviceOperationKind::ManualReconnect, true);
-        *result =
-            state->Result(DeviceCommandKind::Reconnect,
-                          session->Snapshot().OperationEpoch == operationEpoch ? DeviceCommandResultKind::Coalesced
-                                                                               : DeviceCommandResultKind::Accepted,
-                          deviceId);
-    });
-    return ran ? *result
-               : DeviceCommandResult{.Command = DeviceCommandKind::Reconnect,
-                                     .Kind = DeviceCommandResultKind::Coalesced,
-                                     .DeviceId = std::move(deviceId)};
-}
-
 DeviceCommandResult DeviceService::CancelReconnect(std::wstring deviceId) {
     auto state = m_state;
     if (!state || deviceId.empty())
-        return {.Command = DeviceCommandKind::Reconnect, .Kind = DeviceCommandResultKind::Rejected};
+        return {.Command = DeviceCommandKind::CancelReconnect, .Kind = DeviceCommandResultKind::Rejected};
     auto result = std::make_shared<DeviceCommandResult>();
     auto const ran = state->Post([state, deviceId, result] {
         if (state->IsShutdown) {
-            *result = state->Result(DeviceCommandKind::Reconnect, DeviceCommandResultKind::Rejected, deviceId);
+            *result = state->Result(DeviceCommandKind::CancelReconnect, DeviceCommandResultKind::Rejected, deviceId);
             return;
         }
         if (auto existing = state->Sessions.find(deviceId); existing != state->Sessions.end()) {
             existing->second->CancelReconnect();
-            *result = state->Result(DeviceCommandKind::Reconnect, DeviceCommandResultKind::Cancelled, deviceId);
+            *result = state->Result(DeviceCommandKind::CancelReconnect, DeviceCommandResultKind::Cancelled, deviceId);
             return;
         }
-        *result = state->Result(DeviceCommandKind::Reconnect, DeviceCommandResultKind::Coalesced, deviceId);
+        *result = state->Result(DeviceCommandKind::CancelReconnect, DeviceCommandResultKind::Coalesced, deviceId);
     });
     return ran ? *result
-               : DeviceCommandResult{.Command = DeviceCommandKind::Reconnect,
+               : DeviceCommandResult{.Command = DeviceCommandKind::CancelReconnect,
                                      .Kind = DeviceCommandResultKind::Coalesced,
                                      .DeviceId = std::move(deviceId)};
 }
@@ -559,17 +526,17 @@ DeviceCommandResult DeviceService::CancelPendingReconnects() {
     auto result = std::make_shared<DeviceCommandResult>();
     auto const ran = state->Post([state, result] {
         if (state->IsShutdown) {
-            *result = state->Result(DeviceCommandKind::ReconnectAll, DeviceCommandResultKind::Rejected);
+            *result = state->Result(DeviceCommandKind::CancelPendingReconnects, DeviceCommandResultKind::Rejected);
             return;
         }
         for (auto const& [id, session] : state->Sessions) {
             (void)id;
             session->CancelReconnect();
         }
-        *result = state->Result(DeviceCommandKind::ReconnectAll, DeviceCommandResultKind::Cancelled);
+        *result = state->Result(DeviceCommandKind::CancelPendingReconnects, DeviceCommandResultKind::Cancelled);
     });
     return ran ? *result
-               : DeviceCommandResult{.Command = DeviceCommandKind::ReconnectAll,
+               : DeviceCommandResult{.Command = DeviceCommandKind::CancelPendingReconnects,
                                      .Kind = DeviceCommandResultKind::Coalesced};
 }
 
@@ -590,28 +557,6 @@ DeviceCommandResult DeviceService::DisconnectAll() {
     });
     return ran ? *result
                : DeviceCommandResult{.Command = DeviceCommandKind::DisconnectAll,
-                                     .Kind = DeviceCommandResultKind::Coalesced};
-}
-
-DeviceCommandResult DeviceService::ReconnectAll() {
-    auto state = m_state;
-    if (!state) return {};
-    auto result = std::make_shared<DeviceCommandResult>();
-    auto const ran = state->Post([state, result] {
-        if (state->IsShutdown || state->IsSuspended) {
-            *result = state->Result(DeviceCommandKind::ReconnectAll, DeviceCommandResultKind::Rejected);
-            return;
-        }
-        for (auto const& [id, session] : state->Sessions) {
-            (void)id;
-            if (session->Snapshot().State == DeviceLifecycleState::Connected) {
-                session->Connect(DeviceOperationKind::ManualReconnect, true);
-            }
-        }
-        *result = state->Result(DeviceCommandKind::ReconnectAll, DeviceCommandResultKind::Accepted);
-    });
-    return ran ? *result
-               : DeviceCommandResult{.Command = DeviceCommandKind::ReconnectAll,
                                      .Kind = DeviceCommandResultKind::Coalesced};
 }
 

@@ -1,0 +1,105 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <optional>
+
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// Audio Stream Recovery Policy //////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+namespace apc::audio {
+
+// One observation of the A2DP sink capture endpoint and its loopback session.
+struct AudioStreamSample {
+    bool EndpointFound = false;
+    bool SessionFound = false;
+    bool SessionMuted = false;
+    // Jack state of the endpoint: true while the source streams, false while it is suspended,
+    // empty when the driver does not report it.
+    std::optional<bool> IsStreaming;
+    float Peak = 0.0F;
+};
+
+enum class AudioStreamAction {
+    None,
+    Mute,
+    Unmute,
+};
+
+enum class AudioStreamPhase {
+    Observing,
+    KickMuted,
+    KickSettling,
+};
+
+enum class AudioStreamKickReason {
+    None,
+    Connected,
+    Silence,
+    Manual,
+};
+
+enum class AudioStreamEvent {
+    None,
+    KickStarted,
+    Recovered,
+    Exhausted,
+    ManualSkippedMuted,
+    ManualSkippedNoSession,
+};
+
+// Owned by the caller; one instance per watched device.
+struct AudioStreamRecoveryState {
+    using TimePoint = std::chrono::steady_clock::time_point;
+
+    AudioStreamPhase Phase = AudioStreamPhase::Observing;
+    AudioStreamKickReason LastKickReason = AudioStreamKickReason::None;
+    TimePoint PhaseSince{};
+    TimePoint NextSilenceKickAllowedAt{};
+    TimePoint LastKickEndedAt{};
+    std::optional<TimePoint> SessionSeenAt;
+    std::size_t SilentSamples = 0;
+    std::size_t SilenceKicks = 0;
+    bool ConnectKickPending = true;
+    bool WasStreaming = false;
+    // Audio arrived since the current streaming episode began. Later silence in the same episode is content
+    // (a pause before the source suspends, a gap between tracks), not a stalled capture path.
+    bool HeardAudioThisEpisode = false;
+    bool AwaitingRecovery = false;
+    bool ExhaustionReported = false;
+};
+
+struct AudioStreamDecision {
+    AudioStreamAction Action = AudioStreamAction::None;
+    AudioStreamEvent Event = AudioStreamEvent::None;
+    std::chrono::milliseconds NextWake{};
+    // For Recovered: time between the end of the restart and the first audible sample.
+    std::chrono::milliseconds SinceRestart{};
+};
+
+class AudioStreamRecoveryPolicy {
+public:
+    static constexpr float SilencePeak = 0.00001F;
+    static constexpr std::chrono::milliseconds SampleInterval{1000};
+    static constexpr std::chrono::milliseconds SessionSettle{1000};
+    // The capture pin was measured to reach PAUSE 721 ms after the session was muted.
+    static constexpr std::chrono::milliseconds MuteHold{1000};
+    static constexpr std::chrono::milliseconds UnmuteSettle{1500};
+    static constexpr std::size_t SilentSamplesBeforeKick = 3;
+    static constexpr std::size_t MaxSilenceKicks = 3;
+    static constexpr std::array<std::chrono::milliseconds, MaxSilenceKicks - 1> SilenceKickGaps{
+        std::chrono::milliseconds{3000}, std::chrono::milliseconds{10000}};
+
+    AudioStreamRecoveryPolicy() = delete;
+
+    // The caller owns the state, the clock and the timer. A Mute action is only returned for a
+    // session that this sample reported as present and unmuted.
+    [[nodiscard]] static AudioStreamDecision Step(AudioStreamRecoveryState& state,
+                                                  AudioStreamSample const& sample,
+                                                  AudioStreamRecoveryState::TimePoint now,
+                                                  bool manualRequest) noexcept;
+};
+
+} // namespace apc::audio

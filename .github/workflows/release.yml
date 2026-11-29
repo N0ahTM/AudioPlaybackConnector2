@@ -330,6 +330,13 @@ jobs:
         if ($bundles.Count -ne 1) {
           throw "Expected exactly one MSIX bundle inside the upload file, found $($bundles.Count)."
         }
+        # A tag from before Store symbol packaging cannot produce matching symbols; say so instead of failing.
+        if (Test-Path -LiteralPath ./scripts/release/verify-store-symbols.py) {
+          python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName --report "$env:RUNNER_TEMP/store-symbol-identities.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        } else {
+          Write-Host '::warning::This tag predates Store symbol packaging. EXE/PDB identities were not verified and no symbol report was written.'
+        }
         ./store-automation/scripts/release/verify-msix-bundle.ps1 `
           -BundlePath $bundles[0].FullName `
           -ExpectedPackageVersion '${{ needs.version.outputs.package_version }}' `
@@ -349,9 +356,11 @@ jobs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: AudioPlaybackConnector2-store-${{ needs.version.outputs.package_version }}
-        path: ${{ steps.store-upload.outputs.PATH }}
+        path: |
+          ${{ steps.store-upload.outputs.PATH }}
+          ${{ runner.temp }}/store-symbol-identities.json
         if-no-files-found: error
-        retention-days: 30
+        retention-days: 90
 
   publish-release:
     runs-on: ubuntu-24.04
@@ -491,6 +500,14 @@ jobs:
         $uploads = @(Get-ChildItem release-artifacts -Recurse -File -Filter '*.msixupload')
         if ($uploads.Count -ne 1) {
           throw "Expected exactly one .msixupload file, found $($uploads.Count)."
+        }
+
+        # Use the verifier of this workflow revision; the tag checkout only decides whether symbols are expected.
+        if (Test-Path -LiteralPath ./scripts/release/verify-store-symbols.py) {
+          python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        } else {
+          Write-Host '::warning::This tag predates Store symbol packaging. EXE/PDB identities were not verified.'
         }
 
         $extractRoot = Join-Path $env:RUNNER_TEMP 'store-upload-contents'

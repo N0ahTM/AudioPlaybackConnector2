@@ -100,6 +100,9 @@
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\DeviceService.hpp" />
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\DeviceSession.hpp" />
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\DeviceWatcher.hpp" />
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamPlatform.hpp" />
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamRecoveryPolicy.hpp" />
+    <ClInclude Include="..\AudioPlaybackConnector2\include\core\AudioStreamWatchdog.hpp" />
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\ReconnectPolicy.hpp" />
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\SettingsStore.hpp" />
     <ClInclude Include="..\AudioPlaybackConnector2\include\core\SettingsCodec.hpp" />
@@ -146,6 +149,9 @@
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\DeviceService.cpp" />
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\DeviceSession.cpp" />
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\DeviceWatcher.cpp" />
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\AudioStreamRecoveryPolicy.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\AudioStreamWatchdog.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\core\WindowsAudioStreamPlatform.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\ReconnectPolicy.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\TrayTooltipBuilder.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\core\SettingsStore.cpp" />

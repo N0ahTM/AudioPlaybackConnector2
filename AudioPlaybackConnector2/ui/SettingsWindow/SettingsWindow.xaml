@@ -269,6 +269,21 @@
                                     Text="" />
                             </Grid>
                         </Button>
+                        <Button
+                            x:Name="RefreshAudioButton"
+                            HorizontalAlignment="Stretch"
+                            Click="RefreshAudioButton_Click"
+                            HorizontalContentAlignment="Stretch">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                <FontIcon VerticalAlignment="Center" FontSize="14" Glyph="&#xE995;" />
+                                <TextBlock
+                                    x:Name="RefreshAudioButtonText"
+                                    Grid.Column="1"
+                                    MinWidth="0"
+                                    TextWrapping="WrapWholeWords"
+                                    Text="" />
+                            </Grid>
+                        </Button>
                         <Expander
                             x:Name="DiagnosticsExpander"
                             HorizontalAlignment="Stretch"

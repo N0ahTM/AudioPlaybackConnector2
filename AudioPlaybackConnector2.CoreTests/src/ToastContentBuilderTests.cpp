@@ -21,8 +21,8 @@ void TestArgumentRoundTrips() {
                                  L"Gr\u00fc\u00dfe \u65e5\u672c\u8a9e \ud55c\uad6d\uc5b4",
                                  L"\U0001F600"};
     for (auto value : samples) {
-        auto decoded = ToastArguments::Parse(ToastArguments{}.Action(L"reconnect").Add(L"deviceId", value).ToHString());
-        Check(decoded.size() == 2 && decoded.at(L"action") == L"reconnect" && decoded.at(L"deviceId") == value,
+        auto decoded = ToastArguments::Parse(ToastArguments{}.Action(L"retry").Add(L"deviceId", value).ToHString());
+        Check(decoded.size() == 2 && decoded.at(L"action") == L"retry" && decoded.at(L"deviceId") == value,
               "Unicode and delimiters must round-trip without injecting fields");
     }
     auto absent = ToastArguments::Parse(ToastArguments{}.Action(L"retry").DeviceId(L"").ToHString());

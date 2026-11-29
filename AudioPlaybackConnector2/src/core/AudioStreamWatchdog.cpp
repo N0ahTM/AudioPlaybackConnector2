@@ -1,0 +1,343 @@
+#include <core/AudioStreamWatchdog.hpp>
+#include <util/RuntimeApartment.hpp>
+
+#include <windows.h>
+#include <wil/resource.h>
+
+#include <algorithm>
+#include <condition_variable>
+#include <format>
+#include <mutex>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace apc::audio {
+namespace {
+
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// Native Timer //////////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+// The timer handle owns this context. An admitted callback retains it before disassociating, so the context
+// and its timer may be released from the callback's own thread. The watchdog drains wakes with its own
+// Running flag instead of waiting on the threadpool.
+struct NativeTimerContext : std::enable_shared_from_this<NativeTimerContext> {
+    util::LogSink Log;
+    AudioStreamWatchdogDependencies::Wake Deliver;
+    wil::unique_threadpool_timer Timer;
+
+    static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE instance, void* context, PTP_TIMER) noexcept {
+        auto lifetime = static_cast<NativeTimerContext*>(context)->shared_from_this();
+        DisassociateCurrentThreadFromCallback(instance);
+        util::RuntimeApartment apartment;
+        if (!apartment.Ready()) {
+            lifetime->Log.Write(L"[AudioStreamWatchdog] warning: wake skipped, apartment unavailable");
+            return;
+        }
+        try {
+            if (lifetime->Deliver) lifetime->Deliver();
+        } catch (...) {
+            lifetime->Log.UnknownException(L"[AudioStreamWatchdog] wake failed");
+        }
+    }
+};
+
+class NativeTimer final : public AudioStreamTimer {
+public:
+    explicit NativeTimer(std::shared_ptr<NativeTimerContext> context) : m_context(std::move(context)) {}
+
+    ~NativeTimer() override { SetThreadpoolTimer(m_context->Timer.get(), nullptr, 0, 0); }
+
+    void Arm(std::chrono::milliseconds delay) noexcept override {
+        LARGE_INTEGER relative{};
+        relative.QuadPart = -std::max<long long>(delay.count(), 0) * 10'000LL;
+        FILETIME dueTime{relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+        SetThreadpoolTimer(m_context->Timer.get(), &dueTime, 0, 0);
+    }
+
+private:
+    std::shared_ptr<NativeTimerContext> m_context;
+};
+
+std::unique_ptr<AudioStreamTimer> CreateNativeTimer(AudioStreamWatchdogDependencies::Wake wake, util::LogSink log) {
+    auto context = std::make_shared<NativeTimerContext>();
+    context->Log = std::move(log);
+    context->Deliver = std::move(wake);
+    context->Timer.reset(CreateThreadpoolTimer(NativeTimerContext::OnTimer, context.get(), nullptr));
+    if (!context->Timer) return {};
+    return std::make_unique<NativeTimer>(std::move(context));
+}
+
+[[nodiscard]] std::wstring_view ReasonName(AudioStreamKickReason reason) noexcept {
+    switch (reason) {
+        case AudioStreamKickReason::Connected: return L"connected";
+        case AudioStreamKickReason::Silence: return L"silence";
+        case AudioStreamKickReason::Manual: return L"manual";
+        case AudioStreamKickReason::None: break;
+    }
+    return L"none";
+}
+
+[[nodiscard]] std::vector<std::wstring> Normalize(std::vector<std::wstring> ids) {
+    std::erase_if(ids, [](std::wstring const& id) { return id.empty(); });
+    std::ranges::sort(ids);
+    auto const duplicates = std::ranges::unique(ids);
+    ids.erase(duplicates.begin(), duplicates.end());
+    return ids;
+}
+
+} // namespace
+
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// State /////////////////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatchdog::State> {
+    struct Entry {
+        std::wstring Id;
+        std::wstring EndpointTag;
+        AudioStreamRecoveryState Recovery;
+        bool OwnsMute = false;
+    };
+
+    util::LogSink Log;
+    std::unique_ptr<AudioStreamPlatform> Platform;
+    std::function<std::chrono::steady_clock::time_point()> Now;
+    std::unique_ptr<AudioStreamTimer> Timer;
+
+    // Protects only the inbox and admission flags below. Platform calls, logging and timer arming run unlocked.
+    std::mutex Mutex;
+    std::condition_variable Idle;
+    std::vector<std::wstring> Desired;
+    std::vector<std::wstring> Manual;
+    bool Running = false;
+    bool Rerun = false;
+    bool Paused = false;
+    bool Stopped = false;
+
+    // Owned by the single admitted wake; by Drain once that wake has finished and no new one can start.
+    std::vector<Entry> Entries;
+
+    void Arm(std::chrono::milliseconds delay) const noexcept {
+        if (Timer) Timer->Arm(delay);
+    }
+
+    void Release(Entry& entry) noexcept {
+        if (!std::exchange(entry.OwnsMute, false)) return;
+        auto restored = false;
+        try {
+            restored = Platform->SetSessionMute(entry.Id, false);
+        } catch (...) {
+        }
+        Log.Write(
+            std::format(L"[AudioStreamWatchdog] session unmuted endpoint={} restored={}", entry.EndpointTag, restored));
+    }
+
+    void Report(Entry const& entry, AudioStreamDecision const& decision) const noexcept {
+        auto const event = decision.Event;
+        try {
+            switch (event) {
+                case AudioStreamEvent::KickStarted:
+                    Log.Write(std::format(L"[AudioStreamWatchdog] restarting capture endpoint={} reason={} attempt={}",
+                                          entry.EndpointTag,
+                                          ReasonName(entry.Recovery.LastKickReason),
+                                          entry.Recovery.SilenceKicks));
+                    break;
+                case AudioStreamEvent::Recovered:
+                    Log.Write(std::format(L"[AudioStreamWatchdog] audio present {} ms after restart endpoint={}",
+                                          decision.SinceRestart.count(),
+                                          entry.EndpointTag));
+                    break;
+                case AudioStreamEvent::Exhausted:
+                    Log.Write(std::format(L"[AudioStreamWatchdog] warning: still silent after {} restarts endpoint={}",
+                                          AudioStreamRecoveryPolicy::MaxSilenceKicks,
+                                          entry.EndpointTag));
+                    break;
+                case AudioStreamEvent::ManualSkippedMuted:
+                    Log.Write(std::format(L"[AudioStreamWatchdog] manual restart skipped, session is muted endpoint={}",
+                                          entry.EndpointTag));
+                    break;
+                case AudioStreamEvent::ManualSkippedNoSession:
+                    Log.Write(L"[AudioStreamWatchdog] manual restart skipped, no audio session found");
+                    break;
+                case AudioStreamEvent::None: break;
+            }
+        } catch (...) {
+        }
+    }
+
+    [[nodiscard]] std::chrono::milliseconds Advance(Entry& entry, bool manualRequest) noexcept {
+        AudioStreamObservation observation;
+        try {
+            observation = Platform->Observe(entry.Id);
+        } catch (...) {
+            observation = {};
+        }
+        if (!observation.EndpointTag.empty()) entry.EndpointTag = std::move(observation.EndpointTag);
+
+        auto decision = AudioStreamRecoveryPolicy::Step(entry.Recovery, observation.Sample, Now(), manualRequest);
+        if (decision.Action == AudioStreamAction::Mute) {
+            // Ownership is recorded before the call so that every exit path restores the session.
+            entry.OwnsMute = true;
+            auto muted = false;
+            try {
+                muted = Platform->SetSessionMute(entry.Id, true);
+            } catch (...) {
+            }
+            if (!muted) {
+                Release(entry);
+                entry.Recovery.Phase = AudioStreamPhase::Observing;
+                decision.Event = AudioStreamEvent::None;
+                decision.NextWake = AudioStreamRecoveryPolicy::SampleInterval;
+                Log.Write(std::format(L"[AudioStreamWatchdog] warning: session could not be muted endpoint={}",
+                                      entry.EndpointTag));
+            }
+        } else if (decision.Action == AudioStreamAction::Unmute) {
+            Release(entry);
+        }
+        Report(entry, decision);
+        return decision.NextWake;
+    }
+
+    void OnWake() noexcept {
+        std::vector<std::wstring> desired;
+        std::vector<std::wstring> manual;
+        {
+            std::scoped_lock lock(Mutex);
+            if (Stopped || Paused) return;
+            if (Running) {
+                Rerun = true;
+                return;
+            }
+            Running = true;
+            desired = Desired;
+            manual = std::exchange(Manual, {});
+        }
+
+        std::optional<std::chrono::milliseconds> nextWake;
+        try {
+            for (auto& entry : Entries) {
+                if (!std::ranges::binary_search(desired, entry.Id)) Release(entry);
+            }
+            std::erase_if(Entries, [&](Entry const& entry) { return !std::ranges::binary_search(desired, entry.Id); });
+            for (auto const& id : desired) {
+                if (std::ranges::find(Entries, id, &Entry::Id) != Entries.end()) continue;
+                Entry entry{.Id = id};
+                entry.Recovery.PhaseSince = Now();
+                Entries.push_back(std::move(entry));
+            }
+            for (auto& entry : Entries) {
+                auto const wake = Advance(entry, std::ranges::find(manual, entry.Id) != manual.end());
+                nextWake = nextWake ? std::min(*nextWake, wake) : wake;
+            }
+        } catch (...) {
+            Log.UnknownException(L"[AudioStreamWatchdog] wake failed");
+            nextWake = AudioStreamRecoveryPolicy::SampleInterval;
+        }
+
+        bool rerun = false;
+        bool halted = false;
+        {
+            std::scoped_lock lock(Mutex);
+            Running = false;
+            rerun = std::exchange(Rerun, false);
+            halted = Stopped || Paused;
+        }
+        Idle.notify_all();
+        if (halted) return;
+        if (rerun) {
+            Arm(std::chrono::milliseconds::zero());
+        } else if (nextWake) {
+            Arm(*nextWake);
+        }
+    }
+
+    void Drain(bool terminal) noexcept {
+        {
+            std::unique_lock lock(Mutex);
+            if (Stopped) return;
+            if (terminal) {
+                Stopped = true;
+                Desired.clear();
+            } else {
+                Paused = true;
+            }
+            Manual.clear();
+            Idle.wait(lock, [this] { return !Running; });
+        }
+        for (auto& entry : Entries)
+            Release(entry);
+        Entries.clear();
+    }
+};
+
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// Constructors //////////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+AudioStreamWatchdog::AudioStreamWatchdog(AudioStreamWatchdogDependencies dependencies)
+    : m_state(std::make_shared<State>()) {
+    m_state->Log = dependencies.Log;
+    m_state->Platform = dependencies.Platform ? std::move(dependencies.Platform) : CreateWindowsAudioStreamPlatform();
+    m_state->Now = dependencies.Now ? std::move(dependencies.Now) : [] { return std::chrono::steady_clock::now(); };
+    AudioStreamWatchdogDependencies::Wake wake = [weak = std::weak_ptr(m_state)] {
+        if (auto state = weak.lock()) state->OnWake();
+    };
+    m_state->Timer = dependencies.CreateTimer ? dependencies.CreateTimer(std::move(wake))
+                                              : CreateNativeTimer(std::move(wake), dependencies.Log);
+    if (!m_state->Timer) m_state->Log.Write(L"[AudioStreamWatchdog] warning: timer unavailable, watchdog disabled");
+}
+
+AudioStreamWatchdog::~AudioStreamWatchdog() {
+    Stop();
+}
+
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// Public Interface //////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+void AudioStreamWatchdog::Reconcile(std::vector<std::wstring> connectedDeviceIds) {
+    auto desired = Normalize(std::move(connectedDeviceIds));
+    {
+        std::scoped_lock lock(m_state->Mutex);
+        if (m_state->Stopped || m_state->Desired == desired) return;
+        m_state->Desired = std::move(desired);
+        if (m_state->Paused) return;
+    }
+    m_state->Arm(std::chrono::milliseconds::zero());
+}
+
+std::size_t AudioStreamWatchdog::RequestKick(std::vector<std::wstring> const& deviceIds) {
+    std::size_t admitted = 0;
+    {
+        std::scoped_lock lock(m_state->Mutex);
+        if (m_state->Stopped || m_state->Paused) return 0;
+        for (auto const& id : deviceIds) {
+            if (!std::ranges::binary_search(m_state->Desired, id)) continue;
+            if (std::ranges::find(m_state->Manual, id) == m_state->Manual.end()) m_state->Manual.push_back(id);
+            ++admitted;
+        }
+    }
+    if (admitted != 0) m_state->Arm(std::chrono::milliseconds::zero());
+    return admitted;
+}
+
+void AudioStreamWatchdog::Quiesce() noexcept {
+    m_state->Drain(false);
+}
+
+void AudioStreamWatchdog::Resume() noexcept {
+    {
+        std::scoped_lock lock(m_state->Mutex);
+        if (m_state->Stopped || !std::exchange(m_state->Paused, false)) return;
+        if (m_state->Desired.empty()) return;
+    }
+    m_state->Arm(std::chrono::milliseconds::zero());
+}
+
+void AudioStreamWatchdog::Stop() noexcept {
+    m_state->Drain(true);
+}
+
+} // namespace apc::audio

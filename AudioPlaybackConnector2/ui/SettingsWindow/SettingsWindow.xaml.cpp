@@ -341,6 +341,8 @@ void SettingsWindow::LocalizeSettingsText() {
                             OpenBluetoothSettingsButtonText(),
                             winrt::hstring(m_strings->Get("Settings_OpenBluetoothSettings")));
     apc::ui::SetButtonLabel(
+        RefreshAudioButton(), RefreshAudioButtonText(), winrt::hstring(m_strings->Get("Settings_RefreshAudio")));
+    apc::ui::SetButtonLabel(
         OpenLogFolderButton(), OpenLogFolderButtonText(), winrt::hstring(m_strings->Get("Settings_OpenLogFolder")));
 
     VersionText().Text(winrt::hstring(BuildVersionText(m_log, *m_strings)));
@@ -478,6 +480,12 @@ void SettingsWindow::TroubleshootingButton_Click(IInspectable const&, RoutedEven
 
 void SettingsWindow::OpenBluetoothSettingsButton_Click(IInspectable const&, RoutedEventArgs const&) {
     LaunchUri(L"ms-settings:bluetooth");
+}
+
+void SettingsWindow::RefreshAudioButton_Click(IInspectable const&, RoutedEventArgs const&) {
+    if (auto controller = m_appController) {
+        static_cast<void>(controller->RefreshAudio(std::nullopt, apc::app::AppCommandContext::Detached()));
+    }
 }
 
 void SettingsWindow::OpenLogFolderButton_Click(IInspectable const&, RoutedEventArgs const&) {

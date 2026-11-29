@@ -13,10 +13,9 @@ Usage:
   apc2ctl list [--json]
   apc2ctl connect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl disconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
-  apc2ctl reconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl toggle [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl disconnect-all
-  apc2ctl reconnect-all
+  apc2ctl refresh-audio [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl default show [--json] [--raw]
   apc2ctl default set (--id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET)
   apc2ctl default clear
@@ -32,12 +31,12 @@ matches are rejected as ambiguous; use an explicit selector to disambiguate.
 
 ## Commands and targets
 
-`show` opens the picker; `settings` opens Settings; `status` returns app/connection state; `list` returns known devices. Bulk actions operate on all connections.
+`show` opens the picker; `settings` opens Settings; `status` returns app/connection state; `list` returns known devices. Bulk actions operate on all connections. `refresh-audio` restarts the Windows capture path of a connected device without a Bluetooth reconnect; success means the restart was requested.
 
-Use exactly one target. `--last`/`--default` apply to connect/disconnect/reconnect/toggle; targetless `toggle` uses the default. Alias/default configuration requires an explicit device (`--id`, `--name`, `--mac`, `--alias` or positional). Default selection also controls tray double-click. Resolution precedence and `--` escaping are specified above.
+Use exactly one target. `--last`/`--default` apply to connect/disconnect/toggle/refresh-audio; targetless `toggle` uses the default and targetless `refresh-audio` addresses every connected device. Alias/default configuration requires an explicit device (`--id`, `--name`, `--mac`, `--alias` or positional). Default selection also controls tray double-click. Resolution precedence and `--` escaping are specified above.
 
 ```powershell
-apc2ctl reconnect --alias "Desk speakers"
+apc2ctl refresh-audio --alias "Desk speakers"
 apc2ctl disconnect --mac "11:22:33:44:55:66"
 apc2ctl connect -- --device-name-starting-with-a-dash
 apc2ctl alias set --name "WH-1000XM5" --value "Headphones"

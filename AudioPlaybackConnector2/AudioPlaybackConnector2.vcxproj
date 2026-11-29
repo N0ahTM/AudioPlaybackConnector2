@@ -156,6 +156,9 @@
     <ClInclude Include="include\core\DeviceService.hpp" />
     <ClInclude Include="include\core\DeviceSession.hpp" />
     <ClInclude Include="include\core\DeviceWatcher.hpp" />
+    <ClInclude Include="include\core\AudioStreamPlatform.hpp" />
+    <ClInclude Include="include\core\AudioStreamRecoveryPolicy.hpp" />
+    <ClInclude Include="include\core\AudioStreamWatchdog.hpp" />
     <ClInclude Include="include\core\ReconnectPolicy.hpp" />
     <ClInclude Include="include\services\NotificationService.hpp" />
     <ClInclude Include="include\control\ControlTargetMatcher.hpp" />

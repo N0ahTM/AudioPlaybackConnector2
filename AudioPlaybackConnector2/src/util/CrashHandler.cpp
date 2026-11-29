@@ -242,9 +242,17 @@ HandleFatalCrash(DWORD exceptionCode, EXCEPTION_POINTERS* exceptionPointers, std
         (void)context.Emergency.Dump(originLabel, safeExitCode);
         PersistCrashArtifactsMinimal(safeExitCode, exceptionPointers, originLabel, context.Emergency);
     }
-    TerminateProcess(GetCurrentProcess(), safeExitCode);
-    // Termination of our own process should succeed. Do not continue execution
-    // or recursively invoke the installed CRT handler if the OS call fails.
+    // Preserve the original fault for Windows Error Reporting. Direct process
+    // termination bypasses WER; fail-fast also avoids reentering our handlers.
+    EXCEPTION_RECORD record{};
+    record.ExceptionCode = safeExitCode;
+    record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+    record.ExceptionAddress = _ReturnAddress();
+    RaiseFailFastException(exceptionPointers && exceptionPointers->ExceptionRecord ? exceptionPointers->ExceptionRecord
+                                                                                   : &record,
+                           exceptionPointers ? exceptionPointers->ContextRecord : nullptr,
+                           0);
+    // Never resume a fatal process if the platform call unexpectedly returns.
     __fastfail(FAST_FAIL_FATAL_APP_EXIT);
 }
 

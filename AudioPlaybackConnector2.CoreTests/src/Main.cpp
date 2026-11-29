@@ -53,6 +53,9 @@ int RunSettingsCodecTests();
 int RunDevicePickerViewStateTests();
 int RunLatestStartupTaskRequestStateTests();
 int RunAppControllerUseCasesTests();
+int RunAudioStreamHardwareProbe(std::string_view deviceId);
+int RunAudioStreamRecoveryPolicyTests();
+int RunAudioStreamWatchdogTests();
 int RunReconnectPolicyTests();
 int RunRatingPromptPolicyTests();
 int RunResourcePressureMonitorTests();
@@ -97,6 +100,7 @@ bool PrepareTestEnvironment() {
 
 int main(int argc, char** argv) {
     if (argc == 4 && std::string_view(argv[1]) == "--crash-child") return RunCrashHandlerChild();
+    if (argc == 3 && std::string_view(argv[1]) == "--probe-audio-stream") return RunAudioStreamHardwareProbe(argv[2]);
     std::uint32_t seed = 0;
     std::string_view selectedSuite;
     bool shuffle = false;
@@ -157,6 +161,8 @@ int main(int argc, char** argv) {
         Suite{"DevicePickerViewState", RunDevicePickerViewStateTests},
         Suite{"LatestStartupTaskRequestState", RunLatestStartupTaskRequestStateTests},
         Suite{"AppControllerUseCases", RunAppControllerUseCasesTests},
+        Suite{"AudioStreamRecoveryPolicy", RunAudioStreamRecoveryPolicyTests},
+        Suite{"AudioStreamWatchdog", RunAudioStreamWatchdogTests},
         Suite{"ReconnectPolicy", RunReconnectPolicyTests},
         Suite{"RatingPromptPolicy", RunRatingPromptPolicyTests},
         Suite{"ResourcePressureMonitor", RunResourcePressureMonitorTests},

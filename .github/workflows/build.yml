@@ -118,6 +118,8 @@ jobs:
         python scripts/test-dependency-licenses.py
         if ($LASTEXITCODE -ne 0) { throw "Dependency license gate tests failed." }
         ./scripts/test-package-notices.ps1
+        python scripts/test-store-symbols.py
+        if ($LASTEXITCODE -ne 0) { throw "Store symbol identity tests failed." }
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0

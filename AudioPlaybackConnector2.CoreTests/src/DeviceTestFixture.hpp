@@ -301,6 +301,12 @@ inline void ConnectSuccessfully(Fixture& fixture, std::wstring id) {
     fixture.ConnectionAccess->LastConnection->CompleteOpen(DeviceConnectionResult::Success);
 }
 
+// Replaces an established connection through the startup-target path: the session closes the open
+// connection behind its close barrier before it creates the successor.
+inline void ReplaceConnection(Fixture& fixture, std::wstring id) {
+    fixture.Service.ConnectStartupTargets({std::move(id)});
+}
+
 inline void CompleteCloseAndCooldown(Fixture& fixture, FakeConnectionState* connection) {
     connection->CompleteClose();
     auto* const cooldown = fixture.TimerAccess->LastTimer;

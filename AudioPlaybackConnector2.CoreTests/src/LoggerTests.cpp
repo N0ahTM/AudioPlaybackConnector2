@@ -44,7 +44,7 @@ int RunLoggerTests() {
         auto path = directory / L"unicode.log";
         util::LogSink late;
         {
-            util::Logger logger(path);
+            util::Logger logger(path, 10000, 2 * 1024 * 1024, 0ms);
             late = logger.Sink();
             Check(late.Path() == path, "log handle reports its owner's actual Unicode path");
             late.Write(L"Gr\u00fc\u00dfe \u65e5\u672c \U0001f3b5");
@@ -67,7 +67,7 @@ int RunLoggerTests() {
     }
     {
         auto path = directory / L"overflow.log";
-        util::Logger logger(path, 2, 16 * 1024 * 1024);
+        util::Logger logger(path, 2, 16 * 1024 * 1024, 0ms);
         auto sink = logger.Sink();
         constexpr std::size_t producers = 4;
         constexpr std::size_t perProducer = 5000;
@@ -92,7 +92,7 @@ int RunLoggerTests() {
         Check(statistics.Errors == 0, "parallel logging has no sink errors");
     }
     {
-        util::Logger logger(directory / L"shutdown.log", 16);
+        util::Logger logger(directory / L"shutdown.log", 16, 2 * 1024 * 1024, 0ms);
         auto sink = logger.Sink();
         std::barrier start(5);
         std::atomic_bool stop = false;
@@ -118,7 +118,7 @@ int RunLoggerTests() {
         Check(Read(directory / L"shutdown.log") == before, "shutdown completion freezes output");
     }
     {
-        util::Logger logger(directory / L"rotation.log", 1000, 256);
+        util::Logger logger(directory / L"rotation.log", 1000, 256, 0ms);
         auto sink = logger.Sink();
         for (int index = 0; index < 100; ++index)
             sink.Write(L"rotation record");
@@ -130,7 +130,7 @@ int RunLoggerTests() {
         const auto path = directory / L"emergency.log";
         util::EmergencyLog emergency;
         {
-            util::Logger logger(path, 1000);
+            util::Logger logger(path, 1000, 2 * 1024 * 1024, 0ms);
             emergency = logger.Emergency();
             for (int index = 0; index < 125; ++index)
                 logger.Sink().Write(std::format(L"tail-record-{:03}", index));
@@ -153,7 +153,7 @@ int RunLoggerTests() {
     }
     {
         const auto path = directory / L"emergency-unicode.log";
-        util::Logger logger(path);
+        util::Logger logger(path, 10000, 2 * 1024 * 1024, 0ms);
         logger.Sink().Write(std::wstring(2000, L'\u65e5'));
         Check(logger.Shutdown(5s), "long Unicode record drains");
         Check(logger.Emergency().Dump(L"bounded Unicode"), "bounded Unicode tail dumps");
@@ -173,7 +173,7 @@ int RunLoggerTests() {
         auto backup = directory / L"failure.1.log";
         std::filesystem::create_directory(backup);
         std::ofstream(backup / L"keep.txt") << "occupied";
-        util::Logger logger(directory / L"failure.log", 1000, 256);
+        util::Logger logger(directory / L"failure.log", 1000, 256, 0ms);
         for (int index = 0; index < 20; ++index)
             logger.Sink().Write(L"rotation must fail here");
         Check(logger.Shutdown(5s), "sink failure still completes owned cleanup");
@@ -185,7 +185,7 @@ int RunLoggerTests() {
         // or production testing hook changes the logger implementation.
         auto path = directory / (destroyOwner ? L"destroyed.log" : L"blocked.log");
         auto backup = directory / (destroyOwner ? L"destroyed.1.log" : L"blocked.1.log");
-        auto logger = std::make_unique<util::Logger>(path, 1000, 256);
+        auto logger = std::make_unique<util::Logger>(path, 1000, 256, 0ms);
         auto late = logger->Sink();
         std::ofstream(backup) << "oplock target";
         wil::unique_hfile blocker(CreateFileW(backup.c_str(),
@@ -245,6 +245,47 @@ int RunLoggerTests() {
                 }
             }
         }
+    }
+    {
+        // Delayed flush: a record reaches the file while the logger is still running.
+        auto path = directory / L"delayed-flush.log";
+        util::Logger logger(path, 1000, 2 * 1024 * 1024, 50ms);
+        auto sink = logger.Sink();
+        sink.Write(L"first delayed record");
+        const auto appears = [&](std::string_view text) {
+            const auto deadline = std::chrono::steady_clock::now() + 5s;
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (Read(path).find(text) != std::string::npos) return true;
+                std::this_thread::sleep_for(10ms);
+            }
+            return false;
+        };
+        Check(appears("first delayed record"), "a record must reach the file without shutdown or an explicit flush");
+        for (int index = 0; index < 50; ++index)
+            sink.Write(std::format(L"burst record {}", index));
+        sink.Write(L"second delayed record");
+        Check(appears("second delayed record"), "a later burst must arm the delayed flush again");
+        Check(Count(Read(path), "burst record") == 50, "a burst must be written completely and once");
+        sink.Write(L"record pending at shutdown");
+        Check(logger.Shutdown(5s), "shutdown must drain while a delayed flush is armed");
+        Check(Read(path).find("record pending at shutdown") != std::string::npos,
+              "a record with an armed flush must still be written by shutdown");
+        Check(logger.Statistics().Errors == 0, "the delayed flush must not cause sink errors");
+    }
+    {
+        // An armed timer must not outlive its owner or write after shutdown.
+        auto path = directory / L"delayed-flush-teardown.log";
+        util::LogSink late;
+        for (int round = 0; round < 20; ++round) {
+            util::Logger logger(path, 1000, 2 * 1024 * 1024, 1ms);
+            late = logger.Sink();
+            late.Write(L"teardown record");
+            if (round % 2 == 0) std::this_thread::sleep_for(2ms);
+            Check(logger.Shutdown(5s), "shutdown must complete with a flush timer armed or firing");
+            late.Write(L"rejected after delayed-flush shutdown");
+        }
+        std::this_thread::sleep_for(20ms);
+        Check(Read(path).find("rejected after") == std::string::npos, "no record may be admitted after shutdown");
     }
     return g_failures.load();
 }

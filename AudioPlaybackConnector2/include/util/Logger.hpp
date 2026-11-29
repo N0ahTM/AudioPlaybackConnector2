@@ -83,9 +83,14 @@ public:
     Logger() noexcept;
     ~Logger() noexcept;
 
+    // A persisted record reaches the file at most this long after it was queued. Zero disables the delayed
+    // flush; records are then written when the buffer fills, on RequestFlush or at Shutdown.
+    static constexpr std::chrono::milliseconds DefaultFlushDelay{2000};
+
     explicit Logger(std::filesystem::path const& path,
                     std::size_t queueCapacity = 10000,
-                    std::size_t rotationBytes = 2 * 1024 * 1024);
+                    std::size_t rotationBytes = 2 * 1024 * 1024,
+                    std::chrono::milliseconds flushDelay = DefaultFlushDelay);
     [[nodiscard]] LogSink Sink() const noexcept;
     [[nodiscard]] EmergencyLog Emergency() const noexcept;
     [[nodiscard]] LogStatistics Statistics() const noexcept;

@@ -17,13 +17,14 @@ AudioPlaybackConnector2 plays audio from a paired Bluetooth source through a Win
 
 1. Pair your Bluetooth audio source with Windows.
 2. Install from the [Microsoft Store](https://apps.microsoft.com/detail/9n366pgkjz0k).
-3. Left-click the tray icon; select a device to connect or disconnect. Use the circular arrow to reconnect, **…** for device options, or the gear for Settings.
+3. Left-click the tray icon; select a device to connect or disconnect. Use **…** for device options, or the gear for Settings.
 
 Requires Windows 10 2004 (build 19041) or newer, an A2DP-capable Bluetooth adapter and a paired A2DP source.
 
 ## Features
 
-- Tray-only picker; double-click toggles the default or last connected device. Bulk reconnect/disconnect actions are available for multiple connections.
+- Tray-only picker; double-click toggles the default or last connected device. A bulk disconnect action is available for multiple connections.
+- Automatic recovery when a connected device streams but Windows delivers no audio; no Bluetooth reconnect needed.
 - Device aliases; global/per-device startup and reconnect policies; optional incoming connections initiated by the phone.
 - Privacy redaction, diagnostics, local crash reports, connection notifications and animated theme-aware tray status.
 - Start with Windows, saved settings-window placement and eight UI languages: English, German, French, Spanish, Japanese, Korean, Simplified and Traditional Chinese.
@@ -39,7 +40,7 @@ See [Usage](docs/USAGE.md) and the [CLI reference](docs/CLI.md) for controls, se
 
 ## Known limitations
 
-- Connected devices may remain silent after a pause; collect diagnostics, then reconnect. Investigation: [#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1).
+- Windows can stop delivering audio from a device that is connected and streaming. The app detects this and restarts the capture path automatically; **Help > Restart audio** does the same on demand. Background: [#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1).
 - Windows may ignore a per-app A2DP Sink output choice and use the default output. See [#13](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/13) and [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## Installation Notes
@@ -48,7 +49,7 @@ The Store provides signed x64/ARM64 packages, dependencies and automatic updates
 
 ## Privacy and Crash Reports
 
-Settings stay in the current user profile. Version 0.9.1 preferences migrate on upgrade; unsupported or damaged files are preserved before defaults are used. The app sends no telemetry or update queries. Privacy mode redacts known device details; CLI `--raw` explicitly requests real identifiers. Reports and minidumps remain local unless shared; minidumps may contain sensitive memory.
+Settings stay in the current user profile. Version 0.9.1 preferences migrate on upgrade; unsupported or damaged files are preserved before defaults are used. The app sends no usage telemetry or update queries. Privacy mode redacts known device details; CLI `--raw` explicitly requests real identifiers. App-created reports and minidumps remain local unless shared; minidumps may contain sensitive memory. Windows Error Reporting handles fatal faults separately under your Windows diagnostic consent and policy.
 
 ## Documentation
 

@@ -30,10 +30,9 @@ Usage:
   apc2ctl list [--json]
   apc2ctl connect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl disconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
-  apc2ctl reconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl toggle [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl disconnect-all
-  apc2ctl reconnect-all
+  apc2ctl refresh-audio [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl default show [--json] [--raw]
   apc2ctl default set (--id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET)
   apc2ctl default clear
@@ -118,10 +117,9 @@ constexpr CommandSpec c_commands[]{
     {L"status", L"", CommandType::Status},
     {L"list", L"", CommandType::List},
     {L"disconnect-all", L"", CommandType::DisconnectAll},
-    {L"reconnect-all", L"", CommandType::ReconnectAll},
     {L"connect", L"", CommandType::Connect},
     {L"disconnect", L"", CommandType::Disconnect},
-    {L"reconnect", L"", CommandType::Reconnect},
+    {L"refresh-audio", L"", CommandType::RefreshAudio},
     {L"toggle", L"", CommandType::ToggleLast},
     {L"default", L"show", CommandType::DefaultShow},
     {L"default", L"clear", CommandType::DefaultClear},
@@ -133,7 +131,7 @@ constexpr CommandSpec c_commands[]{
 
 ParseResult ParseWithCli(CommandSpec const& spec, int argc, wchar_t const* const* argv) {
     const bool relative = spec.Kind == CommandType::Connect || spec.Kind == CommandType::Disconnect ||
-                          spec.Kind == CommandType::Reconnect || spec.Kind == CommandType::ToggleLast;
+                          spec.Kind == CommandType::RefreshAudio || spec.Kind == CommandType::ToggleLast;
     const bool aliasValue = spec.Kind == CommandType::AliasSet;
     const bool targets =
         relative || aliasValue || spec.Kind == CommandType::DefaultSet || spec.Kind == CommandType::AliasClear;
@@ -254,11 +252,11 @@ ParseResult ParseWithCli(CommandSpec const& spec, int argc, wchar_t const* const
     if (targets && request.Target == TargetKind::None) {
         if (spec.Kind == CommandType::ToggleLast)
             request.Target = TargetKind::Default;
-        else
+        else if (spec.Kind != CommandType::RefreshAudio)
             fail(L"A device target is required.\n");
     }
-    if (targets && request.Target != TargetKind::Last && request.Target != TargetKind::Default &&
-        request.Payload.empty())
+    if (targets && request.Target != TargetKind::None && request.Target != TargetKind::Last &&
+        request.Target != TargetKind::Default && request.Payload.empty())
         fail(aliasValue ? L"A device target is required.\n" : L"A non-empty device target is required.\n");
     if (aliasValue) {
         if (!alias || alias->empty()) fail(L"A non-empty alias value is required.\n");

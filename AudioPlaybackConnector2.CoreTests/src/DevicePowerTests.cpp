@@ -225,10 +225,7 @@ void TestPowerTransitionDoesNotReleaseCloseInFlightBeforeDelayedResume() {
 }
 
 void TestManualCommandsDuringDelayedPowerRecoverySupersedeRecovery() {
-    for (auto const& [deviceId, command] : std::vector<std::pair<std::wstring, DeviceCommandKind>>{
-             {L"power-manual-connect", DeviceCommandKind::Connect},
-             {L"power-manual-reconnect", DeviceCommandKind::Reconnect},
-         }) {
+    for (std::wstring const deviceId : {L"power-manual-connect"}) {
         Fixture fixture;
         ConnectSuccessfully(fixture, deviceId);
         auto* const connection = fixture.ConnectionAccess->LastConnection;
@@ -240,9 +237,8 @@ void TestManualCommandsDuringDelayedPowerRecoverySupersedeRecovery() {
         Check(StateFor(fixture.Service, deviceId) == DeviceLifecycleState::Idle,
               "the completed suspend close must leave the session available for manual recovery supersession");
 
-        auto const result = command == DeviceCommandKind::Connect ? fixture.Service.Connect(deviceId)
-                                                                  : fixture.Service.Reconnect(deviceId);
-        Check(result.Command == command && result.Kind == DeviceCommandResultKind::Accepted,
+        auto const result = fixture.Service.Connect(deviceId);
+        Check(result.Command == DeviceCommandKind::Connect && result.Kind == DeviceCommandResultKind::Accepted,
               "a manual command during delayed power recovery must supersede the stale recovery intent");
         Check(fixture.ConnectionAccess->Connections.size() == connectionCount + 1,
               "a manual command must start immediately once the suspend close barrier has settled");
@@ -260,10 +256,7 @@ void TestManualCommandsDuringDelayedPowerRecoverySupersedeRecovery() {
 }
 
 void TestManualCommandsSupersedeDelayedPowerRecoveryDuringCloseBarrier() {
-    for (auto const& [deviceId, command] : std::vector<std::pair<std::wstring, DeviceCommandKind>>{
-             {L"power-manual-connect-async", DeviceCommandKind::Connect},
-             {L"power-manual-reconnect-async", DeviceCommandKind::Reconnect},
-         }) {
+    for (std::wstring const deviceId : {L"power-manual-connect-async"}) {
         Fixture fixture;
         ConnectSuccessfully(fixture, deviceId);
         auto* const connection = fixture.ConnectionAccess->LastConnection;
@@ -271,8 +264,7 @@ void TestManualCommandsSupersedeDelayedPowerRecoveryDuringCloseBarrier() {
 
         fixture.Service.SuspendForPowerTransition();
         fixture.Service.ResumeAfterPowerTransition();
-        auto operation = command == DeviceCommandKind::Connect ? fixture.Service.Connect(deviceId)
-                                                               : fixture.Service.Reconnect(deviceId);
+        auto operation = fixture.Service.Connect(deviceId);
         Check(operation.Kind == DeviceCommandResultKind::Accepted &&
                   fixture.ConnectionAccess->Connections.size() == connectionCount,
               "a manual command must wait for, rather than overlap, a suspend close barrier");

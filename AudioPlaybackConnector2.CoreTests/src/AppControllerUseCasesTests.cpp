@@ -1,5 +1,6 @@
 #include "TestCheck.hpp"
 #include "AppTestFixture.hpp"
+#include <core/AudioStreamWatchdog.hpp>
 #include <core/SettingsLimits.hpp>
 #include <ui/DevicePickerViewState.hpp>
 #include <array>
@@ -206,7 +207,7 @@ void TestDetachedToggleRespectsOwnedBusyState() {
 }
 
 void TestPickerBusyStateComesFromCommandAdmission() {
-    for (auto operation : {AppCommandKind::Connect, AppCommandKind::ReconnectAll, AppCommandKind::DisconnectAll}) {
+    for (auto operation : {AppCommandKind::Connect, AppCommandKind::DisconnectAll}) {
         AppFixture fixture;
         (void)fixture.Settings->RememberDevice(L"target", L"Target");
         if (operation != AppCommandKind::Connect) apc::tests::device::ConnectSuccessfully(*fixture.Devices, L"target");
@@ -214,8 +215,7 @@ void TestPickerBusyStateComesFromCommandAdmission() {
         const auto context = AppCommandContext::Detached();
         auto result = operation == AppCommandKind::Connect
                           ? fixture.Controller.Connect(*DeviceSelector::ById(L"target"), context)
-                      : operation == AppCommandKind::ReconnectAll ? fixture.Controller.ReconnectAll(context)
-                                                                  : fixture.Controller.DisconnectAll(context);
+                          : fixture.Controller.DisconnectAll(context);
         const auto snapshot = fixture.Controller.Snapshot();
         const auto view = BuildDevicePickerViewState(snapshot, L"Private device");
         Check(result.Succeeded() && snapshot.Generation != before && view.Items.size() == 1 &&
@@ -363,7 +363,74 @@ void TestSettingsActionsShareTheStoreAndDevicePolicy() {
 
 } // namespace
 
+// The watchdog only records requests here: the fake timer never delivers a wake.
+class IdleAudioStreamTimer final : public apc::audio::AudioStreamTimer {
+public:
+    void Arm(std::chrono::milliseconds) noexcept override {}
+};
+
+class SilentAudioStreamPlatform final : public apc::audio::AudioStreamPlatform {
+public:
+    [[nodiscard]] apc::audio::AudioStreamObservation Observe(std::wstring const&) override { return {}; }
+    [[nodiscard]] bool SetSessionMute(std::wstring const&, bool) override { return false; }
+};
+
+void TestRefreshAudioRequestsOnlyConnectedDevices() {
+    {
+        AppFixture fixture;
+        const auto result = fixture.Controller.RefreshAudio(std::nullopt, AppCommandContext::Detached());
+        Check(result.Code == AppResultCode::Unavailable && result.Reason == AppOutcomeReason::AudioRefreshUnavailable &&
+                  result.Command == AppCommandKind::RefreshAudio,
+              "a controller without the audio owner must report the refresh as unavailable");
+    }
+
+    auto settings = apc::tests::MakeTestSettings();
+    auto devices = std::make_shared<apc::tests::device::Fixture>();
+    std::shared_ptr<apc::device::DeviceService> service{devices, &devices->Service};
+    apc::audio::AudioStreamWatchdogDependencies dependencies;
+    dependencies.Platform = std::make_unique<SilentAudioStreamPlatform>();
+    dependencies.CreateTimer = [](apc::audio::AudioStreamWatchdogDependencies::Wake) {
+        return std::make_unique<IdleAudioStreamTimer>();
+    };
+    auto watchdog = std::make_shared<apc::audio::AudioStreamWatchdog>(std::move(dependencies));
+    {
+        AppController controller{settings, service, {}, {}, watchdog};
+        (void)settings->RememberDevice(L"connected", L"Connected");
+        (void)settings->RememberDevice(L"idle", L"Idle");
+        const auto context = AppCommandContext::Detached();
+
+        auto result = controller.RefreshAudio(std::nullopt, context);
+        Check(result.Code == AppResultCode::OperationFailed &&
+                  result.Reason == AppOutcomeReason::AudioRefreshUnavailable,
+              "a refresh without any connected device must fail without admitting a request");
+
+        apc::tests::device::ConnectSuccessfully(*devices, L"connected");
+        result = controller.RefreshAudio(std::nullopt, context);
+        Check(result.Succeeded() && result.Reason == AppOutcomeReason::AudioRefreshRequested,
+              "a refresh for all devices must be admitted for the connected session fed by device facts");
+        result = controller.RefreshAudio(DeviceSelector::ById(L"connected"), context);
+        Check(result.Succeeded() && result.Reason == AppOutcomeReason::AudioRefreshRequested && result.Target &&
+                  result.Target->Id == L"connected",
+              "a targeted refresh must resolve and admit the connected device");
+        result = controller.RefreshAudio(DeviceSelector::ById(L"idle"), context);
+        Check(result.Code == AppResultCode::OperationFailed &&
+                  result.Reason == AppOutcomeReason::AudioRefreshUnavailable,
+              "a targeted refresh for a device that is not connected must fail");
+        result = controller.RefreshAudio(DeviceSelector::ById(L"missing"), context);
+        Check(!result.Succeeded() && result.Reason == AppOutcomeReason::AudioRefreshUnavailable,
+              "a targeted refresh for an unknown device must fail without admitting a request");
+
+        (void)devices->Service.Disconnect(L"connected");
+        result = controller.RefreshAudio(std::nullopt, context);
+        Check(!result.Succeeded(), "a disconnected device must leave the watched set through device facts");
+        controller.Shutdown();
+    }
+    watchdog->Stop();
+    (void)settings->Shutdown(SettingsShutdownMode::DiscardStartupFailure);
+}
+
 int RunAppControllerUseCasesTests() {
+    TestRefreshAudioRequestsOnlyConnectedDevices();
     TestSettingsActionsShareTheStoreAndDevicePolicy();
     TestQueriesReconcileAllProjectedFieldsAfterOwnerChanges();
     TestSnapshotGenerationTracksOwnersAndPickerWithoutCommands();

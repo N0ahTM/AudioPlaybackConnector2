@@ -17,10 +17,9 @@ Usage:
   apc2ctl list [--json]
   apc2ctl connect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl disconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
-  apc2ctl reconnect (--id ID | --name NAME | --mac MAC | --alias ALIAS | --last | --default | TARGET)
   apc2ctl toggle [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl disconnect-all
-  apc2ctl reconnect-all
+  apc2ctl refresh-audio [--last | --default | --id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET]
   apc2ctl default show [--json] [--raw]
   apc2ctl default set (--id ID | --name NAME | --mac MAC | --alias ALIAS | TARGET)
   apc2ctl default clear
@@ -53,10 +52,11 @@ void TestCommandRequests() {
         {{L"status", L"--json"}, CommandType::Status, TargetKind::None, L"", CommandFlagJson},
         {{L"LIST", L"--RAW", L"--json", L"--json"}, CommandType::List, TargetKind::None, L"", 3},
         {{L"disconnect-all"}, CommandType::DisconnectAll},
-        {{L"reconnect-all"}, CommandType::ReconnectAll},
+        {{L"refresh-audio"}, CommandType::RefreshAudio},
         {{L"connect", L"--id", L"device"}, CommandType::Connect, TargetKind::Id, L"device"},
         {{L"disconnect", L"--last"}, CommandType::Disconnect, TargetKind::Last},
-        {{L"reconnect", L"--default"}, CommandType::Reconnect, TargetKind::Default},
+        {{L"refresh-audio", L"--default"}, CommandType::RefreshAudio, TargetKind::Default},
+        {{L"refresh-audio", L"Speaker"}, CommandType::RefreshAudio, TargetKind::Auto, L"Speaker"},
         {{L"toggle"}, CommandType::ToggleLast, TargetKind::Default},
         {{L"connect", L"--name", L"Kopfh\u00f6rer \u84dd\u7259"},
          CommandType::Connect,
@@ -113,6 +113,7 @@ void TestParseErrors() {
         {{L"connect", L"--id", L"a", L"b"}, L"A positional target cannot be combined with a target selector.\n"},
         {{L"connect", L"a", L"b"}, L"Only one positional target is supported.\n"},
         {{L"connect", L"--bogus"}, L"Unknown option: --bogus\n"},
+        {{L"refresh-audio", L""}, L"A non-empty device target is required.\n"},
         {{L"default"}, L"default requires show, set, or clear.\n"},
         {{L"default", L"bogus"}, L"Unknown default command: bogus\n"},
         {{L"default", L"set", L"--last"}, L"This command requires an explicit device target.\n"},

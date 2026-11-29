@@ -79,6 +79,7 @@
                     <Button
                         x:Name="DisconnectAllButton"
                         Grid.Column="0"
+                        Grid.ColumnSpan="3"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Center"
                         Padding="8,4"
@@ -93,25 +94,6 @@
                                 x:Name="DisconnectAllText"
                                 FontSize="12"
                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                        </StackPanel>
-                    </Button>
-                    <Button
-                        x:Name="ReconnectAllButton"
-                        Grid.Column="2"
-                        HorizontalAlignment="Stretch"
-                        VerticalAlignment="Center"
-                        Padding="8,4"
-                        Background="{ThemeResource AccentFillColorDefaultBrush}"
-                        BorderThickness="0">
-                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="6">
-                            <FontIcon
-                                FontSize="12"
-                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                                Glyph="&#xE72C;" />
-                            <TextBlock
-                                x:Name="ReconnectAllText"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                         </StackPanel>
                     </Button>
                 </Grid>

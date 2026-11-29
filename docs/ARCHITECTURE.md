@@ -19,6 +19,7 @@ Per-user Windows Bluetooth A2DP sink tray app. WinUI is a presentation adapter; 
 - Host composes owners, handles lifecycle and marshals presentation to the UI context. AdaptiveResourceController owns pressure observation, picker residency, retry timers and the resource snapshot; its pure policies stay in CoreRuntime.
 - Controller exposes named use cases, typed results and validated immutable snapshots. It coordinates owners without duplicating their mutable state.
 - DeviceService owns discovery, sessions, connection/reconnect and operation completion. SettingsStore owns schema validation, revisioned settings and atomic persistence.
+- AudioStreamWatchdog owns observation of the A2DP sink capture endpoints and the mute/unmute restart of a stalled capture path. The controller feeds it the connected session set from device facts and exposes `RefreshAudio`; Host owns its lifecycle. `AudioStreamRecoveryPolicy` is the pure decision logic, `AudioStreamPlatform` the WASAPI boundary.
 - Tray, picker and settings render snapshots and call the controller. Picker/options projections use one AppSnapshot and explicit localized privacy text. No UI device/store access, inventory cache or busy-operation owner.
 - `ControlCommandAdapter` validates wire grammar and calls named controller methods; stateless `FormatResponse` formats their result. Universal commands stay at the external protocol boundary.
 
@@ -40,7 +41,7 @@ Per-user Windows Bluetooth A2DP sink tray app. WinUI is a presentation adapter; 
 | Windows, tray, picker, settings, notification state | UI dispatcher |
 | Settings persistence | One SettingsStore `jthread` |
 | Logging | One worker in a private spdlog pool |
-| Pipe I/O, monitoring, recovery/refresh timers, deferred cleanup | Shared Windows threadpool |
+| Pipe I/O, monitoring, recovery/refresh timers, audio stream watchdog wakes, deferred cleanup | Shared Windows threadpool |
 | Device start/open/close, discovery and diagnostics | WinRT background scheduling |
 
 DeviceService, AppController and StartupTaskCoordinator serialize state without dedicated per-owner threads. Timer registrations and drainer IDs are not dedicated threads. Windows/WinUI/COM/Bluetooth may create additional threads; two workers plus UI is not a total process-thread count.

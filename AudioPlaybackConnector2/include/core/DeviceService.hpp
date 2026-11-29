@@ -22,9 +22,9 @@ namespace apc::device {
 enum class DeviceCommandKind {
     Connect,
     Disconnect,
-    Reconnect,
+    CancelReconnect,
     DisconnectAll,
-    ReconnectAll,
+    CancelPendingReconnects,
     Start,
     Stop,
     Suspend,
@@ -98,11 +98,9 @@ public:
     [[nodiscard]] DeviceCommandResult Stop();
     [[nodiscard]] DeviceCommandResult Connect(std::wstring deviceId);
     [[nodiscard]] DeviceCommandResult Disconnect(std::wstring deviceId);
-    [[nodiscard]] DeviceCommandResult Reconnect(std::wstring deviceId);
     [[nodiscard]] DeviceCommandResult CancelReconnect(std::wstring deviceId);
     [[nodiscard]] DeviceCommandResult CancelPendingReconnects();
     [[nodiscard]] DeviceCommandResult DisconnectAll();
-    [[nodiscard]] DeviceCommandResult ReconnectAll();
     void ApplySettingsPolicy(DeviceSettingsPolicy policy);
     void ConnectStartupTargets(std::vector<std::wstring> deviceIds);
     void Suspend();

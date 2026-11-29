@@ -25,10 +25,10 @@ enum class CommandType : std::uint32_t {
     Status = 2,
     Connect = 3,
     Disconnect = 4,
-    Reconnect = 5,
+    // 5 was Reconnect. Retired; do not reuse.
     ToggleLast = 6,
     DisconnectAll = 7,
-    ReconnectAll = 8,
+    // 8 was ReconnectAll. Retired; do not reuse.
     Show = 9,
     Settings = 10,
     DefaultShow = 11,
@@ -36,7 +36,8 @@ enum class CommandType : std::uint32_t {
     DefaultClear = 13,
     AliasSet = 14,
     AliasClear = 15,
-    AliasList = 16
+    AliasList = 16,
+    RefreshAudio = 17
 };
 
 enum class TargetKind : std::uint32_t {
@@ -169,15 +170,17 @@ inline bool IsRequestValid(Request const& request) noexcept {
         case CommandType::List:
         case CommandType::Status:
         case CommandType::DisconnectAll:
-        case CommandType::ReconnectAll:
         case CommandType::Show:
         case CommandType::Settings:
         case CommandType::DefaultShow:
         case CommandType::DefaultClear:
         case CommandType::AliasList: return request.Target == TargetKind::None && request.Payload.empty();
+        case CommandType::RefreshAudio:
+            // Without a target the request addresses every connected device.
+            if (request.Target == TargetKind::None) return request.Payload.empty();
+            [[fallthrough]];
         case CommandType::Connect:
         case CommandType::Disconnect:
-        case CommandType::Reconnect:
         case CommandType::ToggleLast:
             return hasExplicitTarget() ||
                    ((request.Target == TargetKind::Last || request.Target == TargetKind::Default) &&

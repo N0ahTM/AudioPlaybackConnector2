@@ -1,6 +1,7 @@
 #include <app/AppController.hpp>
 #include <app/StartupTaskCoordinator.hpp>
 #include <control/ControlTargetMatcher.hpp>
+#include <core/AudioStreamWatchdog.hpp>
 #include <core/DeviceService.hpp>
 #include <util/Text.hpp>
 #include <winrt/Windows.Foundation.h>
@@ -70,12 +71,10 @@ AppController::WithAdmission(AppCommandKind kind, AppCommandContext const& conte
     if (!lease.Acquired()) return MakeFailure(kind, AppResultCode::Unavailable, AppOutcomeReason::NotReady);
     if (context.IsCancellationRequested()) {
         preflight.Code = AppResultCode::Cancelled;
-        if (kind == AppCommandKind::ReconnectAll) preflight.Reason = AppOutcomeReason::NotReady;
         return preflight;
     }
     if (context.IsExpired(AppCommandContext::Clock::now())) {
         preflight.Code = AppResultCode::TimedOut;
-        if (kind == AppCommandKind::ReconnectAll) preflight.Reason = AppOutcomeReason::ReconnectFailed;
         return preflight;
     }
 
@@ -371,66 +370,49 @@ AppResult AppController::DisconnectAll(AppCommandContext const& context) const n
     });
 }
 
-AppResult AppController::ReconnectAll(AppCommandContext const& context) const noexcept {
-    constexpr auto kind = AppCommandKind::ReconnectAll;
+AppResult AppController::RefreshAudio(std::optional<DeviceSelector> target,
+                                      AppCommandContext const& context) const noexcept {
+    constexpr auto kind = AppCommandKind::RefreshAudio;
 
     return WithSettings(kind, context, [&](SettingsSnapshot const& input) {
         auto const& settings = input.Data;
+        if (!m_audioStreams) {
+            return MakeFailure(kind, AppResultCode::Unavailable, AppOutcomeReason::AudioRefreshUnavailable, settings);
+        }
+
+        if (target) {
+            auto devices = BuildDevices(IsRefreshNeeded(target->Kind()), context, settings);
+            auto resolution = Resolve(*target, devices, settings);
+            if (resolution.Code != AppResultCode::Success) {
+                return MakeTargetResult(kind, resolution, settings, resolution.Code, resolution.Reason);
+            }
+            if (const auto code = MutationAdmissionFailure(context)) {
+                return MakeTargetResult(kind, resolution, settings, *code, AppOutcomeReason::None);
+            }
+            // The watchdog only admits devices it observes, which are exactly the connected sessions.
+            const bool admitted =
+                resolution.Target.IsConnected && m_audioStreams->RequestKick({std::wstring(resolution.Target.Id)}) != 0;
+            return MakeTargetResult(kind,
+                                    resolution,
+                                    settings,
+                                    admitted ? AppResultCode::Success : AppResultCode::OperationFailed,
+                                    admitted ? AppOutcomeReason::AudioRefreshRequested
+                                             : AppOutcomeReason::AudioRefreshUnavailable);
+        }
+
         auto devices = BuildDevicesWithoutRefresh(settings);
-
-        if (context.Completion == AppCommandContext::CompletionMode::Detached) {
-            if (const auto code = MutationAdmissionFailure(context)) {
-                return MakeFailure(kind, *code, AppOutcomeReason::None, settings);
-            }
-            (void)m_devices->ReconnectAll();
-            {
-                std::scoped_lock lock(m_stateMutex);
-                AdvanceGeneration(m_generation);
-            }
-            AppResult result;
-            result.Code = AppResultCode::Success;
-            result.Command = kind;
-            result.Reason = AppOutcomeReason::ReconnectAllSucceeded;
-            result.PrivacyModeEnabled = settings.PrivacyModeEnabled;
-            return result;
+        if (const auto code = MutationAdmissionFailure(context)) {
+            return MakeFailure(kind, *code, AppOutcomeReason::None, settings);
         }
-
+        std::vector<std::wstring> connected;
         for (auto const& device : devices) {
-            if (!device.IsConnected || device.Id.empty()) continue;
-            auto selector = DeviceSelector::ById(device.Id);
-            if (!selector) continue;
-            auto resolution = Resolve(*selector, devices, settings);
-            if (const auto code = MutationAdmissionFailure(context)) {
-                return MakeTargetResult(kind,
-                                        resolution,
-                                        settings,
-                                        *code,
-                                        *code == AppResultCode::Cancelled ? AppOutcomeReason::NotReady
-                                                                          : AppOutcomeReason::ReconnectFailed);
-            }
-            const auto operation = PerformDeviceOperation(AppCommandKind::Reconnect, device.Id, context);
-            if (operation != AppActionStatus::Succeeded) {
-                const auto code =
-                    operation == AppActionStatus::Failed ? AppResultCode::Indeterminate : ToResultCode(operation);
-                const auto reason = operation == AppActionStatus::Cancelled ? AppOutcomeReason::NotReady
-                                                                            : AppOutcomeReason::ReconnectFailed;
-                return MakeTargetResult(kind, resolution, settings, code, reason);
-            }
-            auto after = BuildDevicesWithoutRefresh(settings);
-            auto current = FindById(after, device.Id);
-            if (!current || !current->IsConnected) {
-                return MakeTargetResult(
-                    kind, resolution, settings, AppResultCode::OperationFailed, AppOutcomeReason::ReconnectFailed);
-            }
+            if (device.IsConnected && !device.Id.empty()) connected.push_back(device.Id);
         }
-        {
-            std::scoped_lock lock(m_stateMutex);
-            AdvanceGeneration(m_generation);
-        }
+        const bool admitted = !connected.empty() && m_audioStreams->RequestKick(connected) != 0;
         AppResult result;
-        result.Code = AppResultCode::Success;
+        result.Code = admitted ? AppResultCode::Success : AppResultCode::OperationFailed;
         result.Command = kind;
-        result.Reason = AppOutcomeReason::ReconnectAllSucceeded;
+        result.Reason = admitted ? AppOutcomeReason::AudioRefreshRequested : AppOutcomeReason::AudioRefreshUnavailable;
         result.PrivacyModeEnabled = settings.PrivacyModeEnabled;
         return result;
     });
@@ -528,10 +510,6 @@ AppResult AppController::Connect(DeviceSelector target, AppCommandContext const&
 
 AppResult AppController::Disconnect(DeviceSelector target, AppCommandContext const& context) const {
     return RunConnectionAction(AppCommandKind::Disconnect, std::move(target), context);
-}
-
-AppResult AppController::Reconnect(DeviceSelector target, AppCommandContext const& context) const {
-    return RunConnectionAction(AppCommandKind::Reconnect, std::move(target), context);
 }
 
 AppResult
@@ -642,25 +620,20 @@ AppResult AppController::RunDeviceOperation(AppCommandKind kind,
         if (const auto code = MutationAdmissionFailure(context)) {
             return MakeTargetResult(kind, resolution, settings, *code, AppOutcomeReason::None);
         }
-        auto const admitted = kind == AppCommandKind::Connect ? m_devices->Connect(id) : m_devices->Reconnect(id);
+        auto const admitted = m_devices->Connect(id);
         if (admitted.Kind == apc::device::DeviceCommandResultKind::Rejected)
             return MakeTargetResult(kind, resolution, settings, AppResultCode::Busy, AppOutcomeReason::None);
         {
             std::scoped_lock lock(m_stateMutex);
             AdvanceGeneration(m_generation);
         }
-        return MakeTargetResult(kind,
-                                resolution,
-                                settings,
-                                AppResultCode::Success,
-                                kind == AppCommandKind::Connect ? AppOutcomeReason::ConnectSucceeded
-                                                                : AppOutcomeReason::ReconnectSucceeded);
+        return MakeTargetResult(kind, resolution, settings, AppResultCode::Success, AppOutcomeReason::ConnectSucceeded);
     }
 
     if (const auto code = MutationAdmissionFailure(context)) {
         return MakeTargetResult(kind, resolution, settings, *code, AppOutcomeReason::None);
     }
-    const auto operationResult = PerformDeviceOperation(kind, id, context);
+    const auto operationResult = PerformDeviceOperation(id, context);
     if (operationResult != AppActionStatus::Succeeded) {
         const auto code =
             operationResult == AppActionStatus::Failed ? AppResultCode::Indeterminate : ToResultCode(operationResult);
@@ -677,12 +650,8 @@ AppResult AppController::RunDeviceOperation(AppCommandKind kind,
         std::scoped_lock lock(m_stateMutex);
         AdvanceGeneration(m_generation);
     }
-    auto result = MakeTargetResult(kind,
-                                   resolution,
-                                   settings,
-                                   AppResultCode::Success,
-                                   kind == AppCommandKind::Connect ? AppOutcomeReason::ConnectSucceeded
-                                                                   : AppOutcomeReason::ReconnectSucceeded);
+    auto result =
+        MakeTargetResult(kind, resolution, settings, AppResultCode::Success, AppOutcomeReason::ConnectSucceeded);
     result.Device = PostOperationDevice(id, after);
     return result;
 }
@@ -1112,8 +1081,6 @@ AppOutcomeReason AppController::OperationReason(AppCommandKind command) noexcept
     switch (command) {
         case AppCommandKind::Connect: return AppOutcomeReason::ConnectFailed;
         case AppCommandKind::Disconnect: return AppOutcomeReason::DisconnectFailed;
-        case AppCommandKind::Reconnect:
-        case AppCommandKind::ReconnectAll: return AppOutcomeReason::ReconnectFailed;
         default: return AppOutcomeReason::InternalError;
     }
 }
@@ -1162,11 +1129,8 @@ void AppController::AdvanceGeneration(std::uint64_t& generation) noexcept {
     if (generation != std::numeric_limits<std::uint64_t>::max()) ++generation;
 }
 
-AppActionStatus AppController::PerformDeviceOperation(AppCommandKind command,
-                                                      std::wstring_view id,
-                                                      AppCommandContext const& context) const {
-    auto const admission = command == AppCommandKind::Connect ? m_devices->Connect(std::wstring(id))
-                                                              : m_devices->Reconnect(std::wstring(id));
+AppActionStatus AppController::PerformDeviceOperation(std::wstring_view id, AppCommandContext const& context) const {
+    auto const admission = m_devices->Connect(std::wstring(id));
     switch (m_devices->WaitForCompletion(admission, context.StopToken, context.Deadline)) {
         case apc::device::DeviceOperationStatus::Succeeded: return AppActionStatus::Succeeded;
         case apc::device::DeviceOperationStatus::Cancelled: return AppActionStatus::Cancelled;

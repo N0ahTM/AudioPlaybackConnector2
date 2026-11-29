@@ -23,7 +23,7 @@ TEST_GROUPS = {
         "ResourcePressure", "SingleInstance", "StartupTask", "UiDispatcher", "UiRefresh",
     ),
     "Control": ("CliParser", "Command", "Control", "ProtocolBoundary"),
-    "Devices": ("Device", "ReconnectPolicy", "TrayTooltip"),
+    "Devices": ("AudioStream", "Device", "ReconnectPolicy", "TrayTooltip"),
     "Diagnostics": ("CrashHandler", "DiagnosticsLogCollector", "Logger", "RuntimeApartment", "SettingsDiagnosticsReportBuilder"),
     "Localization": ("StringResources",),
     "Notifications": ("ToastContentBuilder",),

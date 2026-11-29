@@ -207,16 +207,6 @@ void TestDuplicateConnectCoalescesWithoutReplacingConnectedSession() {
     Check(StateFor(fixture.Service, L"duplicate-connect") == DeviceLifecycleState::Connected &&
               SessionFor(fixture.Service, L"duplicate-connect").HasConnection,
           "a duplicate connect must preserve the connected session snapshot");
-
-    auto const reconnect = fixture.Service.Reconnect(L"duplicate-connect");
-    Check(reconnect.Command == DeviceCommandKind::Reconnect && reconnect.Kind == DeviceCommandResultKind::Accepted &&
-              existingConnection->CloseCalls == 1,
-          "an explicit reconnect must remain a replacement operation for an open session");
-    existingConnection->CompleteClose();
-    fixture.TimerAccess->LastTimer->FireEvenIfCancelled();
-    Check(fixture.ConnectionAccess->Connections.size() == connectionCount + 1 &&
-              fixture.ConnectionAccess->LastConnection != existingConnection,
-          "an explicit reconnect must create a replacement after the close barrier");
 }
 
 void TestDeviceRemovalClosesCurrentSessionAndRejectsLateCallbacks() {
@@ -321,7 +311,7 @@ void TestPlatformSetupExceptionsCleanUpAndPublishTerminalFacts() {
         auto* const connection = fixture.ConnectionAccess->LastConnection;
         auto const createCount = fixture.ConnectionAccess->Connections.size();
         fixture.TimerAccess->ThrowNextSchedule = true;
-        (void)fixture.Service.Reconnect(L"close-timer-throws");
+        ReplaceConnection(fixture, L"close-timer-throws");
         Check(connection->CloseCalls == 1 && fixture.ConnectionAccess->Connections.size() == createCount,
               "close timer setup failure must retain its close barrier until close completion is confirmed");
         connection->CompleteClose();
@@ -347,9 +337,8 @@ void TestReentrantCommandsRetainDeviceIdentity() {
         observed = true;
         std::array results{fixture.Service.Connect(L"queued-connect"),
                            fixture.Service.Disconnect(L"queued-disconnect"),
-                           fixture.Service.Reconnect(L"queued-reconnect"),
                            fixture.Service.CancelReconnect(L"queued-cancel")};
-        std::array expected{L"queued-connect", L"queued-disconnect", L"queued-reconnect", L"queued-cancel"};
+        std::array expected{L"queued-connect", L"queued-disconnect", L"queued-cancel"};
         for (std::size_t index = 0; index < results.size(); ++index) {
             Check(results[index].Kind == DeviceCommandResultKind::Coalesced &&
                       results[index].DeviceId == expected[index],

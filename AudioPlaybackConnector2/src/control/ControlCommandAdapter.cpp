@@ -122,9 +122,11 @@ Dispatch(apc::app::AppController const& controller, Request const& request, AppC
         case CommandType::AliasClear:
         case CommandType::Connect:
         case CommandType::Disconnect:
-        case CommandType::Reconnect:
         case CommandType::ToggleLast:
             if (!target) return {AppResultCode::InvalidInput};
+            break;
+        case CommandType::RefreshAudio:
+            if (request.Target != TargetKind::None && !target) return {AppResultCode::InvalidInput};
             break;
         default: break;
     }
@@ -141,10 +143,11 @@ Dispatch(apc::app::AppController const& controller, Request const& request, AppC
         case CommandType::AliasClear: return controller.ClearAlias(std::move(*target), context);
         case CommandType::Connect: return controller.Connect(std::move(*target), context);
         case CommandType::Disconnect: return controller.Disconnect(std::move(*target), context);
-        case CommandType::Reconnect: return controller.Reconnect(std::move(*target), context);
         case CommandType::ToggleLast: return controller.Toggle(std::move(*target), context);
         case CommandType::DisconnectAll: return controller.DisconnectAll(context);
-        case CommandType::ReconnectAll: return controller.ReconnectAll(context);
+        case CommandType::RefreshAudio:
+            return controller.RefreshAudio(request.Target == TargetKind::None ? std::nullopt : std::move(target),
+                                           context);
         case CommandType::Unknown: break;
     }
     return {AppResultCode::InvalidInput};
@@ -154,10 +157,9 @@ bool IsMutating(CommandType command) noexcept {
     switch (command) {
         case CommandType::Connect:
         case CommandType::Disconnect:
-        case CommandType::Reconnect:
         case CommandType::ToggleLast:
         case CommandType::DisconnectAll:
-        case CommandType::ReconnectAll:
+        case CommandType::RefreshAudio:
         case CommandType::DefaultSet:
         case CommandType::DefaultClear:
         case CommandType::AliasSet:
@@ -294,10 +296,9 @@ std::wstring ActionName(AppCommandKind command) {
         case AppCommandKind::ClearAlias: return L"alias-clear";
         case AppCommandKind::Connect: return L"connect";
         case AppCommandKind::Disconnect: return L"disconnect";
-        case AppCommandKind::Reconnect: return L"reconnect";
         case AppCommandKind::ToggleLast: return L"toggle";
         case AppCommandKind::DisconnectAll: return L"disconnect-all";
-        case AppCommandKind::ReconnectAll: return L"reconnect-all";
+        case AppCommandKind::RefreshAudio: return L"refresh-audio";
         default: return {};
     }
 }
@@ -320,6 +321,7 @@ std::wstring FailureMessage(ControlCommandAdapter::Localize const& localize,
         case AppOutcomeReason::LastTargetMissing: return Resource(localize, "Command_LastTargetMissing");
         case AppOutcomeReason::InvalidAliasPayload: return Resource(localize, "Command_InvalidAliasPayload");
         case AppOutcomeReason::Unsupported: return Resource(localize, "Command_Unsupported");
+        case AppOutcomeReason::AudioRefreshUnavailable: return Resource(localize, "Command_AudioRefreshFailed");
         default: break;
     }
 
@@ -338,8 +340,7 @@ std::wstring FailureMessage(ControlCommandAdapter::Localize const& localize,
                        ? FormatResource(localize, "Command_DisconnectFailed", target)
                        : FormatResource(localize, "Command_ConnectFailed", target);
         case AppCommandKind::Disconnect: return FormatResource(localize, "Command_DisconnectFailed", target);
-        case AppCommandKind::Reconnect: return FormatResource(localize, "Command_ReconnectFailed", target);
-        case AppCommandKind::ReconnectAll: return FormatResource(localize, "Command_ReconnectFailed", target);
+        case AppCommandKind::RefreshAudio: return Resource(localize, "Command_AudioRefreshFailed");
         case AppCommandKind::SetAlias: return FormatResource(localize, "Command_AliasSetFailed", target);
         case AppCommandKind::ClearAlias: return FormatResource(localize, "Command_AliasClearFailed", target);
         default: return Resource(localize, "Command_NotReady");
@@ -359,8 +360,6 @@ std::wstring SuccessMessage(ControlCommandAdapter::Localize const& localize,
             return FormatResource(localize, "Command_ConnectSucceeded", displayName);
         case AppOutcomeReason::DisconnectSucceeded:
             return FormatResource(localize, "Command_DisconnectSucceeded", displayName);
-        case AppOutcomeReason::ReconnectSucceeded:
-            return FormatResource(localize, "Command_ReconnectSucceeded", displayName);
         case AppOutcomeReason::ShowOpened: return Resource(localize, "Command_ShowOpened");
         case AppOutcomeReason::SettingsOpened: return Resource(localize, "Command_SettingsOpened");
         case AppOutcomeReason::DefaultSet: return FormatResource(localize, "Command_DefaultSet", displayName);
@@ -368,7 +367,7 @@ std::wstring SuccessMessage(ControlCommandAdapter::Localize const& localize,
         case AppOutcomeReason::AliasSet: return FormatResource(localize, "Command_AliasSet", displayName, result.Alias);
         case AppOutcomeReason::AliasCleared: return FormatResource(localize, "Command_AliasCleared", displayName);
         case AppOutcomeReason::DisconnectAllSucceeded: return Resource(localize, "Command_DisconnectAllSucceeded");
-        case AppOutcomeReason::ReconnectAllSucceeded: return Resource(localize, "Command_ReconnectAllSucceeded");
+        case AppOutcomeReason::AudioRefreshRequested: return Resource(localize, "Command_AudioRefreshRequested");
         default: break;
     }
 
@@ -384,7 +383,7 @@ std::wstring SuccessMessage(ControlCommandAdapter::Localize const& localize,
                                   result.Alias.empty() ? RequestAlias(request) : std::wstring_view(result.Alias));
         case AppCommandKind::ClearAlias: return FormatResource(localize, "Command_AliasCleared", displayName);
         case AppCommandKind::DisconnectAll: return Resource(localize, "Command_DisconnectAllSucceeded");
-        case AppCommandKind::ReconnectAll: return Resource(localize, "Command_ReconnectAllSucceeded");
+        case AppCommandKind::RefreshAudio: return Resource(localize, "Command_AudioRefreshRequested");
         default: return {};
     }
 }
@@ -706,8 +705,8 @@ Response FormatOperation(Request const& request,
         message = Resource(localize, "Command_NotReady");
     }
     if (result.Code == AppResultCode::TimedOut && result.Reason == AppOutcomeReason::None) {
-        message = result.Command == AppCommandKind::Reconnect
-                      ? FormatResource(localize, "Command_ReconnectFailed", displayName)
+        message = result.Command == AppCommandKind::RefreshAudio
+                      ? Resource(localize, "Command_AudioRefreshFailed")
                       : FormatResource(localize, "Command_ConnectFailed", displayName);
     }
 

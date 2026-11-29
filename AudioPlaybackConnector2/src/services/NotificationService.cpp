@@ -362,12 +362,8 @@ void NotificationService::HandleEvent(apc::app::AppEvent const& notification) no
                 Content content;
                 if constexpr (std::is_same_v<T, DeviceConnectedEvent>) {
                     content = {.title = "Notification_Connected",
-                               .caption = "Notification_Connected_Caption",
                                .image = L"ms-appx:///Images/ToastConnected.png",
-                               .audio = L"ms-winsoundevent:Notification.Default",
-                               .actionText = "Reconnect",
-                               .action = L"reconnect",
-                               .duration = L"long"};
+                               .audio = L"ms-winsoundevent:Notification.Default"};
                 } else if constexpr (std::is_same_v<T, DeviceDisconnectedEvent>) {
                     content = {.title = "Notification_Disconnected",
                                .body = "Notification_Disconnected_Body",
@@ -431,12 +427,13 @@ void NotificationService::OnNotificationInvoked(winrt::hstring const& argument) 
                     action.value_or(L""),
                     *deviceId);
 
+        // "reconnect" may still arrive from a notification shown by an earlier version; both mean connect.
         if (action && (*action == L"reconnect" || *action == L"retry")) {
             if (m_isTearingDown) return;
             auto controller = m_controller.lock();
             auto selector = apc::app::DeviceSelector::ById(*deviceId);
             if (controller && selector) {
-                (void)controller->Reconnect(std::move(*selector), apc::app::AppCommandContext::Detached());
+                (void)controller->Connect(std::move(*selector), apc::app::AppCommandContext::Detached());
             }
         }
     } catch (winrt::hresult_error const& ex) {

@@ -11,6 +11,7 @@
 #include <app/UiRefreshScheduler.hpp>
 #include <app/UiDispatcher.hpp>
 
+#include <core/AudioStreamWatchdog.hpp>
 #include <core/DeviceService.hpp>
 #include <core/SettingsStore.hpp>
 
@@ -107,6 +108,7 @@ private:
 
     std::shared_ptr<SettingsStore> m_settingsStore;
     std::shared_ptr<apc::device::DeviceService> m_deviceService;
+    std::shared_ptr<apc::audio::AudioStreamWatchdog> m_audioStreamWatchdog;
     std::shared_ptr<StartupTaskCoordinator> m_startupTaskCoordinator;
     winrt::Microsoft::UI::Dispatching::DispatcherQueue m_dispatcherQueue{nullptr};
     winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_mainWindowLoadedWatchdog{nullptr};

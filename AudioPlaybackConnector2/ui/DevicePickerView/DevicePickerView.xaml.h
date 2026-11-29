@@ -52,9 +52,6 @@ private:
     void ShowDeviceOptionsError();
     void OnDisconnectAllClicked(winrt::Windows::Foundation::IInspectable const&,
                                 winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnReconnectAllClicked(winrt::Windows::Foundation::IInspectable const&,
-                               winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnDeviceReconnectClicked(winrt::hstring const& id);
 
     static winrt::fire_and_forget RefreshDevicesAsync(winrt::weak_ref<DevicePickerView> weak,
                                                       winrt::Microsoft::UI::Dispatching::DispatcherQueue dispatcher,

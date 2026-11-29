@@ -382,6 +382,15 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="include\core\AudioStreamPlatform.hpp">
+      <Filter>include\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\core\AudioStreamRecoveryPolicy.hpp">
+      <Filter>include\core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\core\AudioStreamWatchdog.hpp">
+      <Filter>include\core</Filter>
+    </ClInclude>
     <ClInclude Include="include\core\ReconnectPolicy.hpp">
       <Filter>include\core</Filter>
     </ClInclude>

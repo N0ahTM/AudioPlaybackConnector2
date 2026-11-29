@@ -15,7 +15,7 @@ The icon shows idle/connecting/connected/error. Repeated actions are guarded whi
 
 ## Device picker
 
-Click a device to connect/disconnect; use its circular arrow for a disconnect/connect cycle. With multiple connections, bulk reconnect/disconnect is available. **…** opens device options; the back arrow returns.
+Click a device to connect/disconnect. With multiple connections, bulk disconnect is available. **…** opens device options; the back arrow returns.
 
 ## Device options
 

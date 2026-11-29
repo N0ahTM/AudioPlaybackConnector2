@@ -27,14 +27,14 @@ namespace {
 
 using namespace apc::tests::device;
 
-void TestReconnectWaitsForCloseAndRevokesTheOldToken() {
+void TestReplacementWaitsForCloseAndRevokesTheOldToken() {
     Fixture fixture;
     ConnectSuccessfully(fixture, L"barrier");
     auto* const oldConnection = fixture.ConnectionAccess->LastConnection;
     auto const createCount = fixture.ConnectionAccess->Connections.size();
-    (void)fixture.Service.Reconnect(L"barrier");
+    ReplaceConnection(fixture, L"barrier");
     Check(oldConnection->RevokeCalls == 1 && oldConnection->CloseCalls == 1,
-          "reconnect must revoke the old state token before closing it");
+          "a replacement must revoke the old state token before closing it");
     Check(fixture.ConnectionAccess->Connections.size() == createCount,
           "a replacement must not be created before the close barrier completes");
     oldConnection->CompleteClose();
@@ -53,8 +53,8 @@ void TestCloseBarrierTimeoutRetainsTheOldConnectionUntilLateCompletion() {
     auto* const oldConnection = fixture.ConnectionAccess->LastConnection;
     auto const createCount = fixture.ConnectionAccess->Connections.size();
 
-    (void)fixture.Service.Reconnect(L"close-timeout");
-    (void)fixture.Service.Reconnect(L"close-timeout");
+    ReplaceConnection(fixture, L"close-timeout");
+    (void)fixture.Service.Connect(L"close-timeout");
     auto* const closeBarrierTimer = fixture.TimerAccess->LastTimer;
     Check(oldConnection->CloseCalls == 1, "a close barrier must issue exactly one close while it is in flight");
     Check(closeBarrierTimer->Delay == std::chrono::seconds(5), "the close barrier must retain a bounded cooldown");
@@ -74,10 +74,10 @@ void TestCloseBarrierTimeoutRetainsTheOldConnectionUntilLateCompletion() {
     Check(StateFor(fixture.Service, L"close-timeout") == DeviceLifecycleState::Failed &&
               SessionFor(fixture.Service, L"close-timeout").OperationEpoch == timedOutEpoch,
           "bulk and internal disconnect callers must retain an abandoned close's terminal state");
-    auto reconnectAfterDisconnect = fixture.Service.Reconnect(L"close-timeout");
+    auto reconnectAfterDisconnect = fixture.Service.Connect(L"close-timeout");
     Check(fixture.Service.WaitForCompletion(reconnectAfterDisconnect) == DeviceOperationStatus::Failed,
-          "an reconnect after an abandoned close and explicit disconnect must complete with the terminal failure");
-    (void)fixture.Service.Reconnect(L"close-timeout");
+          "a connect after an abandoned close and explicit disconnect must complete with the terminal failure");
+    (void)fixture.Service.Connect(L"close-timeout");
     Check(fixture.ConnectionAccess->Connections.size() == createCount,
           "a command issued while a timed-out close remains unconfirmed must not create a replacement");
     oldConnection->CompleteClose();
@@ -89,14 +89,14 @@ void TestCloseBarrierTimeoutRetainsTheOldConnectionUntilLateCompletion() {
     cooldown->FireEvenIfCancelled();
     Check(StateFor(fixture.Service, L"close-timeout") == DeviceLifecycleState::Idle &&
               fixture.ConnectionAccess->Connections.size() == createCount,
-          "the late completion must settle the abandoned operation without silently reconnecting");
+          "the late completion must settle the abandoned operation without silently connecting");
     oldConnection->CompleteClose();
     Check(StateFor(fixture.Service, L"close-timeout") == DeviceLifecycleState::Idle &&
               fixture.ConnectionAccess->Connections.size() == createCount,
           "a duplicate late close callback after an abandoned barrier must be ignored");
-    (void)fixture.Service.Reconnect(L"close-timeout");
+    (void)fixture.Service.Connect(L"close-timeout");
     Check(fixture.ConnectionAccess->Connections.size() == createCount + 1,
-          "a later explicit reconnect may start only after the close barrier has completed");
+          "a later explicit connect may start only after the close barrier has completed");
     Check(std::ranges::any_of(fixture.Facts,
                               [](DeviceFact const& fact) {
                                   return fact.DeviceId == L"close-timeout" && fact.IsTerminalFailure &&
@@ -111,14 +111,14 @@ void TestCloseBarrierTimeoutTerminatesReconnectWithoutOverlappingConnection() {
     auto* const oldConnection = fixture.ConnectionAccess->LastConnection;
     auto const createCount = fixture.ConnectionAccess->Connections.size();
 
-    (void)fixture.Service.Reconnect(L"async-close-timeout");
+    ReplaceConnection(fixture, L"async-close-timeout");
     fixture.TimerAccess->LastTimer->FireEvenIfCancelled();
     Check(StateFor(fixture.Service, L"async-close-timeout") == DeviceLifecycleState::Failed,
           "a missing close callback must make the timed-out operation terminal while retaining its barrier");
 
-    auto reconnect = fixture.Service.Reconnect(L"async-close-timeout");
+    auto reconnect = fixture.Service.Connect(L"async-close-timeout");
     Check(fixture.Service.WaitForCompletion(reconnect) == DeviceOperationStatus::Failed,
-          "a reconnect after close timeout must retain the terminal failure until close is confirmed");
+          "a connect after close timeout must retain the terminal failure until close is confirmed");
     Check(fixture.ConnectionAccess->Connections.size() == createCount && oldConnection->CloseCalls == 1,
           "the terminal outcome must not weaken the close-before-reconnect barrier");
 }
@@ -130,13 +130,13 @@ void TestCloseBarrierTimerSetupFailureTerminatesReconnectWithoutOverlappingConne
     auto const createCount = fixture.ConnectionAccess->Connections.size();
 
     fixture.TimerAccess->ReturnNullNextSchedule = true;
-    (void)fixture.Service.Reconnect(L"async-close-timer-failure");
+    ReplaceConnection(fixture, L"async-close-timer-failure");
     Check(StateFor(fixture.Service, L"async-close-timer-failure") == DeviceLifecycleState::Failed,
-          "a missing close-barrier timer must make the reconnect operation terminal");
+          "a missing close-barrier timer must make the replacement operation terminal");
 
-    auto reconnect = fixture.Service.Reconnect(L"async-close-timer-failure");
+    auto reconnect = fixture.Service.Connect(L"async-close-timer-failure");
     Check(fixture.Service.WaitForCompletion(reconnect) == DeviceOperationStatus::Failed,
-          "a reconnect after close timer failure must retain the terminal failure until close is confirmed");
+          "a connect after close timer failure must retain the terminal failure until close is confirmed");
     Check(fixture.ConnectionAccess->Connections.size() == createCount && oldConnection->CloseCalls == 1,
           "a terminal timer setup failure must retain the close barrier without creating a replacement");
 
@@ -386,21 +386,21 @@ void TestPreEstablishmentClosePublishesOperationFailure() {
           "UnexpectedLoss must remain reserved for an established connection loss");
 }
 
-void TestConnectAndReconnectRejectCloseBarrierOverlap() {
+void TestConnectRejectsCloseBarrierOverlap() {
     Fixture fixture;
     ConnectSuccessfully(fixture, L"async-close-barrier-overlap");
     auto* const connection = fixture.ConnectionAccess->LastConnection;
-    (void)fixture.Service.Reconnect(L"async-close-barrier-overlap");
+    ReplaceConnection(fixture, L"async-close-barrier-overlap");
 
     auto connect = fixture.Service.Connect(L"async-close-barrier-overlap");
-    auto reconnect = fixture.Service.Reconnect(L"async-close-barrier-overlap");
+    auto reconnect = fixture.Service.Connect(L"async-close-barrier-overlap");
     Check(fixture.Service.WaitForCompletion(connect) == DeviceOperationStatus::Rejected &&
               fixture.Service.WaitForCompletion(reconnect) == DeviceOperationStatus::Rejected,
           "overlapping commands must return rejection without waiting for another command's close barrier");
 
     CompleteCloseAndCooldown(fixture, connection);
     Check(StateFor(fixture.Service, L"async-close-barrier-overlap") == DeviceLifecycleState::Connecting,
-          "the original reconnect must retain ownership after overlapping commands are rejected");
+          "the original replacement must retain ownership after overlapping commands are rejected");
 }
 
 void TestRetryTimerAndManualCancellationRejectStaleTimerCallbacks() {
@@ -432,10 +432,7 @@ void TestRetryTimerAndManualCancellationRejectStaleTimerCallbacks() {
 }
 
 void TestManualCommandsCancelSupersededReconnectEpochs() {
-    for (auto const& [deviceId, command] : std::vector<std::pair<std::wstring, DeviceCommandKind>>{
-             {L"cancel-manual-connect", DeviceCommandKind::Connect},
-             {L"cancel-manual-reconnect", DeviceCommandKind::Reconnect},
-         }) {
+    for (std::wstring const deviceId : {L"cancel-manual-connect"}) {
         Fixture fixture;
         ConnectSuccessfully(fixture, deviceId);
         fixture.ConnectionAccess->LastConnection->Signal(DeviceConnectionState::Closed);
@@ -443,8 +440,7 @@ void TestManualCommandsCancelSupersededReconnectEpochs() {
         Check(StateFor(fixture.Service, deviceId) == DeviceLifecycleState::WaitingForReconnect,
               "a lost connection must wait before the manual supersession test");
 
-        auto operation = command == DeviceCommandKind::Connect ? fixture.Service.Connect(deviceId)
-                                                               : fixture.Service.Reconnect(deviceId);
+        auto operation = fixture.Service.Connect(deviceId);
         auto* const manualConnection = fixture.ConnectionAccess->LastConnection;
         Check(SessionFor(fixture.Service, deviceId).OperationEpoch > waitingEpoch &&
                   StateFor(fixture.Service, deviceId) == DeviceLifecycleState::Connecting,
@@ -503,7 +499,7 @@ void TestReconnectPolicyAndUserCancellationRemainDistinct() {
 } // namespace
 
 int RunDeviceReconnectTests() {
-    TestReconnectWaitsForCloseAndRevokesTheOldToken();
+    TestReplacementWaitsForCloseAndRevokesTheOldToken();
     TestCloseBarrierTimeoutRetainsTheOldConnectionUntilLateCompletion();
     TestCloseBarrierTimeoutTerminatesReconnectWithoutOverlappingConnection();
     TestCloseBarrierTimerSetupFailureTerminatesReconnectWithoutOverlappingConnection();
@@ -513,7 +509,7 @@ int RunDeviceReconnectTests() {
     TestTransientOpenRetryTimingUsesTheLegacyMaximum();
     TestAutomaticPreEstablishmentCloseCountsEachAttemptOnce();
     TestPreEstablishmentClosePublishesOperationFailure();
-    TestConnectAndReconnectRejectCloseBarrierOverlap();
+    TestConnectRejectsCloseBarrierOverlap();
     TestRetryTimerAndManualCancellationRejectStaleTimerCallbacks();
     TestManualCommandsCancelSupersededReconnectEpochs();
     TestReconnectPolicyAndUserCancellationRemainDistinct();

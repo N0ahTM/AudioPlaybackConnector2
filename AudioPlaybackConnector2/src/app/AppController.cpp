@@ -1,6 +1,7 @@
 #include <app/AppController.hpp>
 #include <app/RatingPromptPolicy.hpp>
 #include <app/StartupTaskCoordinator.hpp>
+#include <core/AudioStreamWatchdog.hpp>
 #include <core/DeviceService.hpp>
 #include <core/SettingsLimits.hpp>
 #include <wil/resource.h>
@@ -147,6 +148,16 @@ struct AppController::EventState {
             --ActiveDeviceObservations;
             Changed.notify_all();
         });
+        if (AudioStreams) {
+            // The watchdog follows the session map itself, so suspend, removal and shutdown need no event.
+            std::vector<std::wstring> connected;
+            if (fact.Kind != DeviceFactKind::Shutdown) {
+                for (auto const& current : fact.Snapshot.Sessions) {
+                    if (current.State == DeviceLifecycleState::Connected) connected.push_back(current.DeviceId);
+                }
+            }
+            AudioStreams->Reconcile(std::move(connected));
+        }
         if (fact.Kind == DeviceFactKind::Shutdown) return;
         if (fact.Kind == DeviceFactKind::InventoryChanged) {
             Publish(DeviceInventoryChangedEvent{});
@@ -213,6 +224,7 @@ struct AppController::EventState {
     std::shared_ptr<SettingsStore> Settings;
     std::size_t ActiveDeviceObservations = 0;
     DeviceFactPublicationFence DeviceFence;
+    std::shared_ptr<apc::audio::AudioStreamWatchdog> AudioStreams;
     std::stop_source SettingsCancellation;
     std::mutex Mutex;
     std::condition_variable Changed;
@@ -229,11 +241,13 @@ struct AppController::EventState {
 AppController::AppController(std::shared_ptr<SettingsStore> settings,
                              std::shared_ptr<apc::device::DeviceService> devices,
                              std::weak_ptr<AppPresentation> presentation,
-                             std::shared_ptr<StartupTaskCoordinator> startupTask)
+                             std::shared_ptr<StartupTaskCoordinator> startupTask,
+                             std::shared_ptr<apc::audio::AudioStreamWatchdog> audioStreams)
     : m_settings(std::move(settings)), m_presentation(std::move(presentation)),
       m_eventState(std::make_shared<EventState>(m_settings)), m_devices(std::move(devices)),
-      m_startupTask(std::move(startupTask)) {
+      m_audioStreams(std::move(audioStreams)), m_startupTask(std::move(startupTask)) {
     if (!m_settings || !m_devices) throw std::invalid_argument("application owners are required");
+    m_eventState->AudioStreams = m_audioStreams;
     std::weak_ptr<EventState> weak = m_eventState;
     m_deviceSubscription = m_devices->Subscribe([weak](apc::device::DeviceFact const& fact) {
         if (auto state = weak.lock()) state->ObserveDevice(fact);

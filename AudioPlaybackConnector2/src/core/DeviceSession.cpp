@@ -953,8 +953,7 @@ void DeviceSession::HandleDeviceRemoved() {
 void DeviceSession::Connect(DeviceOperationKind operation, bool openImmediately) {
     auto const state = m_state;
     if (!state || state->IsShutdown) return;
-    if (state->IsSuspended &&
-        (operation == DeviceOperationKind::ManualConnect || operation == DeviceOperationKind::ManualReconnect)) {
+    if (state->IsSuspended && operation == DeviceOperationKind::ManualConnect) {
         state->SupersedePowerTransitionRecovery(operation, openImmediately);
         return;
     }

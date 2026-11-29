@@ -17,6 +17,10 @@
 
 class StartupTaskCoordinator;
 
+namespace apc::audio {
+class AudioStreamWatchdog;
+} // namespace apc::audio
+
 namespace apc::device {
 class DeviceService;
 struct DeviceServiceSnapshot;
@@ -69,7 +73,8 @@ public:
     AppController(std::shared_ptr<SettingsStore> settings,
                   std::shared_ptr<apc::device::DeviceService> devices,
                   std::weak_ptr<AppPresentation> presentation = {},
-                  std::shared_ptr<StartupTaskCoordinator> startupTask = {});
+                  std::shared_ptr<StartupTaskCoordinator> startupTask = {},
+                  std::shared_ptr<apc::audio::AudioStreamWatchdog> audioStreams = {});
     enum class StartupConnectionStatus { Unavailable, NoTargets, Submitted };
     // Lifecycle action: submits targets from one settings snapshot to the device owner.
     // Submitted does not mean the asynchronous connections have succeeded.
@@ -133,11 +138,13 @@ public:
 
     [[nodiscard]] AppResult Connect(DeviceSelector target, AppCommandContext const& context) const;
     [[nodiscard]] AppResult Disconnect(DeviceSelector target, AppCommandContext const& context) const;
-    [[nodiscard]] AppResult Reconnect(DeviceSelector target, AppCommandContext const& context) const;
     [[nodiscard]] AppResult ToggleDefault(AppCommandContext const& context) const;
     [[nodiscard]] AppResult Toggle(DeviceSelector target, AppCommandContext const& context) const;
     [[nodiscard]] AppResult DisconnectAll(AppCommandContext const& context) const noexcept;
-    [[nodiscard]] AppResult ReconnectAll(AppCommandContext const& context) const noexcept;
+    // Requests one restart of the capture path for the target, or for every connected device without a
+    // target. Success means the request was admitted; the restart itself completes asynchronously.
+    [[nodiscard]] AppResult RefreshAudio(std::optional<DeviceSelector> target,
+                                         AppCommandContext const& context) const noexcept;
 
     /*------------------------------------------------------------------------------------------------------------*/
     /*//////// Device Settings ///////////////////////////////////////////////////////////////////////////////////*/
@@ -287,8 +294,7 @@ private:
     void ApplySessionStates(std::vector<DeviceRecord>& devices,
                             std::vector<DeviceRecord> const& connectedDevices) const;
 
-    [[nodiscard]] AppActionStatus
-    PerformDeviceOperation(AppCommandKind command, std::wstring_view id, AppCommandContext const& context) const;
+    [[nodiscard]] AppActionStatus PerformDeviceOperation(std::wstring_view id, AppCommandContext const& context) const;
     std::shared_ptr<SettingsStore> m_settings;
     std::weak_ptr<AppPresentation> m_presentation;
     mutable std::mutex m_stateMutex;
@@ -302,6 +308,7 @@ private:
     bool m_running = true;
     std::shared_ptr<EventState> m_eventState;
     std::shared_ptr<apc::device::DeviceService> m_devices;
+    std::shared_ptr<apc::audio::AudioStreamWatchdog> m_audioStreams;
     std::uint64_t m_deviceSubscription = 0;
     SettingsStore::Subscription m_settingsSubscription;
     std::shared_ptr<StartupTaskCoordinator> m_startupTask;

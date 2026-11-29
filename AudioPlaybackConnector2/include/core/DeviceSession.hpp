@@ -9,7 +9,7 @@
 namespace apc::device {
 
 enum class DeviceLifecycleState { Idle, Connecting, Connected, Disconnecting, WaitingForReconnect, Failed };
-enum class DeviceOperationKind { ManualConnect, ManualReconnect, AutomaticReconnect, Startup, Resume, IncomingEnable };
+enum class DeviceOperationKind { ManualConnect, AutomaticReconnect, Startup, Resume, IncomingEnable };
 enum class DeviceConnectionState { Opened, Closed };
 enum class DeviceConnectionResult { Success, TimedOut, Denied, Failed, Cancelled };
 enum class DeviceDisconnectReason { None, Normal, UnexpectedLoss, DeviceRemoved };

@@ -150,6 +150,9 @@ bool ApplicationHost::PerformTeardown(SettingsShutdownMode settingsShutdownMode)
     if (m_appController) {
         m_appController->Shutdown();
     }
+    // No further device facts reach the watchdog. Stop drains its wake and restores every session it muted
+    // before the connections themselves are closed.
+    if (m_audioStreamWatchdog) m_audioStreamWatchdog->Stop();
 
     StopMainWindowLoadedWatchdog();
     if (m_visualRefresh) m_visualRefresh->Stop();
@@ -193,6 +196,7 @@ bool ApplicationHost::PerformTeardown(SettingsShutdownMode settingsShutdownMode)
         m_deviceService->Shutdown();
         m_deviceService.reset();
     }
+    m_audioStreamWatchdog.reset();
     m_notificationService.reset();
     m_startupTaskCoordinator.reset();
     m_trayController.reset();
@@ -450,6 +454,8 @@ void ApplicationHost::InitializeDeviceService() {
     m_log.Trace(L"[App] InitializeDeviceService()");
     m_deviceService =
         std::make_shared<apc::device::DeviceService>(apc::device::DeviceServiceDependencies{.Log = m_log});
+    m_audioStreamWatchdog =
+        std::make_shared<apc::audio::AudioStreamWatchdog>(apc::audio::AudioStreamWatchdogDependencies{.Log = m_log});
     auto weak = weak_from_this();
     auto weakSettings = std::weak_ptr<SettingsStore>(m_settingsStore);
     m_startupTaskCoordinator = std::make_shared<StartupTaskCoordinator>(
@@ -543,7 +549,7 @@ std::uint64_t ApplicationHost::PickerOpenedGeneration() const {
 
 void ApplicationHost::InitializeAppController() {
     m_appController = std::make_shared<apc::app::AppController>(
-        m_settingsStore, m_deviceService, weak_from_this(), m_startupTaskCoordinator);
+        m_settingsStore, m_deviceService, weak_from_this(), m_startupTaskCoordinator, m_audioStreamWatchdog);
     m_controlCommandAdapter = std::make_unique<apc::control::ControlCommandAdapter>(
         *m_appController,
         apc::control::ControlCommandAdapter::Options{[strings = std::shared_ptr<StringResources const>(m_strings)](
@@ -568,6 +574,7 @@ void ApplicationHost::InitializeCommandLineControl() {
 }
 
 void ApplicationHost::HandlePowerSuspend() {
+    if (m_audioStreamWatchdog) m_audioStreamWatchdog->Quiesce();
     auto weak = weak_from_this();
     m_powerTransitionCoordinator.HandleSuspend(
         [weak]() {
@@ -582,6 +589,7 @@ void ApplicationHost::HandlePowerSuspend() {
 }
 
 void ApplicationHost::HandlePowerResume() {
+    if (m_audioStreamWatchdog) m_audioStreamWatchdog->Resume();
     auto weak = weak_from_this();
     m_powerTransitionCoordinator.HandleResume(
         [service = m_deviceService]() {

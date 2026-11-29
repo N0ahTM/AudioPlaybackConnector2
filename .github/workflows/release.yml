@@ -330,8 +330,13 @@ jobs:
         if ($bundles.Count -ne 1) {
           throw "Expected exactly one MSIX bundle inside the upload file, found $($bundles.Count)."
         }
-        python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName --report "$env:RUNNER_TEMP/store-symbol-identities.json"
-        if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        # A tag from before Store symbol packaging cannot produce matching symbols; say so instead of failing.
+        if (Test-Path -LiteralPath ./scripts/release/verify-store-symbols.py) {
+          python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName --report "$env:RUNNER_TEMP/store-symbol-identities.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        } else {
+          Write-Host '::warning::This tag predates Store symbol packaging. EXE/PDB identities were not verified and no symbol report was written.'
+        }
         ./store-automation/scripts/release/verify-msix-bundle.ps1 `
           -BundlePath $bundles[0].FullName `
           -ExpectedPackageVersion '${{ needs.version.outputs.package_version }}' `
@@ -497,8 +502,13 @@ jobs:
           throw "Expected exactly one .msixupload file, found $($uploads.Count)."
         }
 
-        python ./scripts/release/verify-store-symbols.py $uploads[0].FullName
-        if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        # Use the verifier of this workflow revision; the tag checkout only decides whether symbols are expected.
+        if (Test-Path -LiteralPath ./scripts/release/verify-store-symbols.py) {
+          python ./store-automation/scripts/release/verify-store-symbols.py $uploads[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Store EXE/PDB identity verification failed.' }
+        } else {
+          Write-Host '::warning::This tag predates Store symbol packaging. EXE/PDB identities were not verified.'
+        }
 
         $extractRoot = Join-Path $env:RUNNER_TEMP 'store-upload-contents'
         [IO.Compression.ZipFile]::ExtractToDirectory($uploads[0].FullName, $extractRoot)

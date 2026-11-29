@@ -102,7 +102,12 @@ def verify(path):
                 for member in archive.namelist():
                     if member.lower().endswith(".pdb"):
                         data = archive.read(member)
-                        key = pdb_identity(data)
+                        try:
+                            key = pdb_identity(data)
+                        except (ValueError, struct.error):
+                            # Only the PDBs that match a packaged EXE are required; an unreadable
+                            # extra file must not reject a package whose required symbols are present.
+                            continue
                         pdbs.setdefault(key, []).append((name + "/" + member, hashlib.sha256(data).hexdigest()))
         architectures = set()
         with zipfile.ZipFile(io.BytesIO(upload.read(bundles[0]))) as bundle:

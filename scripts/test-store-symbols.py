@@ -49,7 +49,7 @@ def pe(guid, machine, age=1):
 
 
 class StoreSymbolsTests(unittest.TestCase):
-    def package(self, missing=False, mismatch=False, architectures=("x64", "arm64")):
+    def package(self, missing=False, mismatch=False, architectures=("x64", "arm64"), extra=None):
         packages, records, manifest = {}, {}, []
         for index, arch in enumerate(architectures):
             images = {}
@@ -60,6 +60,8 @@ class StoreSymbolsTests(unittest.TestCase):
             packages[arch + ".msix"] = archive(images)
             manifest.append(f'<Package Type="application" Architecture="{arch}" FileName="{arch}.msix"/>')
         packages["AppxMetadata/AppxBundleManifest.xml"] = "<Bundle><Packages>" + "".join(manifest) + "</Packages></Bundle>"
+        if extra is not None:
+            records["x64/unrelated.pdb"] = extra
         entries = {"app.msixbundle": archive(packages)}
         if not missing:
             entries["app.appxsym"] = archive(records)
@@ -81,6 +83,23 @@ class StoreSymbolsTests(unittest.TestCase):
     def test_wrong_pdb_age(self):
         with self.assertRaisesRegex(ValueError, "matching PDB"):
             self.verify(mismatch=True)
+
+    def test_unreadable_extra_pdb_does_not_reject_matching_symbols(self):
+        self.assertEqual(len(self.verify(extra=b"not a pdb")["images"]), 4)
+
+    def test_unreadable_required_pdb_is_still_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "app.msixupload"
+            upload = self.package()
+            with zipfile.ZipFile(io.BytesIO(upload)) as source:
+                entries = {name: source.read(name) for name in source.namelist()}
+            with zipfile.ZipFile(io.BytesIO(entries["app.appxsym"])) as source:
+                records = {name: source.read(name) for name in source.namelist()}
+            records["x64/AudioPlaybackConnector2.pdb"] = b"not a pdb"
+            entries["app.appxsym"] = archive(records)
+            path.write_bytes(archive(entries))
+            with self.assertRaisesRegex(ValueError, "matching PDB"):
+                symbols.verify(path)
 
     def test_missing_architecture(self):
         with self.assertRaisesRegex(ValueError, "Both x64"):

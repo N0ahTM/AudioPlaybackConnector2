@@ -44,12 +44,19 @@ Save-Data 'bluetooth-drivers' {
         Select-Object DeviceName,DeviceID,DriverVersion,DriverDate,Manufacturer
 }
 Save-Data 'battery' { Get-CimInstance Win32_Battery | Select-Object BatteryStatus,EstimatedChargeRemaining }
-# IMMDeviceEnumerator hides the A2DP sink capture endpoint; the PnP view lists it while a source is connected.
-Save-Data 'a2dp-sink-endpoints' {
+# Every present capture endpoint from the PnP view. It includes the "<source> A2DP SNK" endpoint of a
+# connected source, which IMMDeviceEnumerator does not list, next to ordinary microphones.
+Save-Data 'present-capture-endpoints' {
     Get-PnpDevice -Class AudioEndpoint -PresentOnly | Where-Object InstanceId -Like 'SWD\MMDEVAPI\{0.0.1.*' |
         Select-Object FriendlyName,InstanceId,Status
 }
-$packages = @(Get-AppxPackage '*AudioPlaybackConnector*')
+$packages = @()
+try {
+    $packages = @(Get-AppxPackage '*AudioPlaybackConnector*')
+} catch {
+    # Keep collecting: without the package list only the CLI status and device list are skipped.
+    $results['packages-query'] = $_.Exception.Message
+}
 Save-Data 'packages' { $packages | Select-Object Name,Version,Architecture,PackageFamilyName,InstallLocation }
 $processes = @(Get-Process AudioPlaybackConnector2 -ErrorAction SilentlyContinue)
 Save-Data 'processes' { $processes | Select-Object Id,StartTime,Path }

@@ -58,11 +58,15 @@ struct AudioStreamRecoveryState {
     AudioStreamKickReason LastKickReason = AudioStreamKickReason::None;
     TimePoint PhaseSince{};
     TimePoint NextSilenceKickAllowedAt{};
+    TimePoint LastKickEndedAt{};
     std::optional<TimePoint> SessionSeenAt;
     std::size_t SilentSamples = 0;
     std::size_t SilenceKicks = 0;
     bool ConnectKickPending = true;
     bool WasStreaming = false;
+    // Audio arrived since the current streaming episode began. Later silence in the same episode is content
+    // (a pause before the source suspends, a gap between tracks), not a stalled capture path.
+    bool HeardAudioThisEpisode = false;
     bool AwaitingRecovery = false;
     bool ExhaustionReported = false;
 };
@@ -71,6 +75,8 @@ struct AudioStreamDecision {
     AudioStreamAction Action = AudioStreamAction::None;
     AudioStreamEvent Event = AudioStreamEvent::None;
     std::chrono::milliseconds NextWake{};
+    // For Recovered: time between the end of the restart and the first audible sample.
+    std::chrono::milliseconds SinceRestart{};
 };
 
 class AudioStreamRecoveryPolicy {

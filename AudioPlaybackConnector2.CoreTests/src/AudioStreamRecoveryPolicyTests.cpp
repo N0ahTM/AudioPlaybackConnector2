@@ -89,9 +89,15 @@ void TestUserMutedSessionIsNeverTouched() {
     Check(h.State.LastKickReason == AudioStreamKickReason::Silence, "the kick must not be the cancelled connect kick");
 }
 
+// Ends the audible episode that SkipConnectKick started, so the next streaming sample begins a new one.
+void EndEpisode(Harness& h) {
+    Check(h.Step(c_paused).Action == AudioStreamAction::None, "a suspended source must not be kicked");
+}
+
 void TestStalledStreamIsKickedAndRecovers() {
     Harness h;
     h.SkipConnectKick();
+    EndEpisode(h);
     Check(h.Step(c_stalled).Action == AudioStreamAction::None, "one silent sample is not a stall");
     Check(h.Step(c_stalled).Action == AudioStreamAction::None, "two silent samples are not a stall");
     auto const kick = h.Step(c_stalled);
@@ -99,14 +105,45 @@ void TestStalledStreamIsKickedAndRecovers() {
     Check(h.State.LastKickReason == AudioStreamKickReason::Silence, "the kick must be attributed to silence");
     h.FinishKick(c_stalled);
     auto const recovered = h.Step(c_playing);
-    Check(recovered.Action == AudioStreamAction::None && recovered.Event == AudioStreamEvent::Recovered,
-          "audio after a silence kick must be reported as recovered");
+    Check(recovered.Action == AudioStreamAction::None && recovered.Event == AudioStreamEvent::Recovered &&
+              recovered.SinceRestart == AudioStreamRecoveryPolicy::UnmuteSettle,
+          "audio after a silence kick must be reported as recovered with the time since the restart");
     Check(h.State.SilenceKicks == 0, "recovery must restore the kick budget");
+}
+
+void TestSilenceAfterAudioInTheSameEpisodeIsContent() {
+    Harness h;
+    h.SkipConnectKick();
+    for (int i = 0; i < 60; ++i) {
+        Check(h.Step(c_stalled).Action == AudioStreamAction::None,
+              "silence after audible audio in the same streaming episode must not be kicked");
+    }
+    // The source suspends after a pause and later starts a new episode that delivers nothing.
+    EndEpisode(h);
+    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "one silent sample is not a stall");
+    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "two silent samples are not a stall");
+    Check(h.Step(c_stalled).Action == AudioStreamAction::Mute, "a new episode without any audio must be kicked");
+}
+
+void TestRecoveryIsNotReportedAcrossEpisodes() {
+    Harness h;
+    h.SkipConnectKick();
+    EndEpisode(h);
+    for (int i = 0; i < 3; ++i)
+        (void)h.Step(c_stalled);
+    Check(h.State.Phase == AudioStreamPhase::KickMuted, "the stalled episode must have been kicked");
+    h.FinishKick(c_stalled);
+    Check(h.Step(c_paused).Event == AudioStreamEvent::None, "a source that suspends after a kick is not a recovery");
+    for (int i = 0; i < 5; ++i)
+        (void)h.Step(c_paused);
+    Check(h.Step(c_playing).Event == AudioStreamEvent::None,
+          "audio in a later episode must not be attributed to an earlier restart");
 }
 
 void TestDigitalSilenceExhaustsTheBudget() {
     Harness h;
     h.SkipConnectKick();
+    EndEpisode(h);
     std::size_t kicks = 0;
     std::size_t exhausted = 0;
     AudioStreamRecoveryState::TimePoint lastKickAt{};
@@ -176,6 +213,8 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestAudibleAudioSkipsTheConnectKick();
     TestUserMutedSessionIsNeverTouched();
     TestStalledStreamIsKickedAndRecovers();
+    TestSilenceAfterAudioInTheSameEpisodeIsContent();
+    TestRecoveryIsNotReportedAcrossEpisodes();
     TestDigitalSilenceExhaustsTheBudget();
     TestManualRequest();
     TestLostSessionEndsTheMuteHoldImmediately();

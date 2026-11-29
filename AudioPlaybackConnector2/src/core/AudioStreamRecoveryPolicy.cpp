@@ -42,7 +42,8 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
 
     auto const isStreaming = sample.IsStreaming.value_or(false);
     if (isStreaming && !state.WasStreaming) {
-        // A new streaming episode gets a fresh budget.
+        // A new streaming episode gets a fresh budget and has not delivered audio yet.
+        state.HeardAudioThisEpisode = false;
         state.SilenceKicks = 0;
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
@@ -53,6 +54,7 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         // Muted by the user: never touched, and the connect kick is not owed afterwards.
         state.SilentSamples = 0;
         state.ConnectKickPending = false;
+        state.AwaitingRecovery = false;
         if (manualRequest) decision.Event = AudioStreamEvent::ManualSkippedMuted;
         return decision;
     }
@@ -63,7 +65,11 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
         state.ConnectKickPending = false;
-        if (std::exchange(state.AwaitingRecovery, false)) decision.Event = AudioStreamEvent::Recovered;
+        state.HeardAudioThisEpisode = true;
+        if (std::exchange(state.AwaitingRecovery, false)) {
+            decision.Event = AudioStreamEvent::Recovered;
+            decision.SinceRestart = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.LastKickEndedAt);
+        }
         if (manualRequest) return BeginKick(state, now, AudioStreamKickReason::Manual);
         return decision;
     }
@@ -78,6 +84,13 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
     }
 
     if (!isStreaming) {
+        // The episode ended without audio; a later one is judged on its own.
+        state.SilentSamples = 0;
+        state.AwaitingRecovery = false;
+        return decision;
+    }
+    if (state.HeardAudioThisEpisode) {
+        // The capture path worked in this episode, so this silence comes from the source.
         state.SilentSamples = 0;
         return decision;
     }
@@ -111,6 +124,7 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
             }
             state.Phase = AudioStreamPhase::KickSettling;
             state.PhaseSince = now;
+            state.LastKickEndedAt = now;
             return {.Action = AudioStreamAction::Unmute, .NextWake = UnmuteSettle};
         }
         case AudioStreamPhase::KickSettling: {

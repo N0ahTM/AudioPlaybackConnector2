@@ -134,7 +134,8 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
             std::format(L"[AudioStreamWatchdog] session unmuted endpoint={} restored={}", entry.EndpointTag, restored));
     }
 
-    void Report(Entry const& entry, AudioStreamEvent event) const noexcept {
+    void Report(Entry const& entry, AudioStreamDecision const& decision) const noexcept {
+        auto const event = decision.Event;
         try {
             switch (event) {
                 case AudioStreamEvent::KickStarted:
@@ -144,7 +145,9 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
                                           entry.Recovery.SilenceKicks));
                     break;
                 case AudioStreamEvent::Recovered:
-                    Log.Write(std::format(L"[AudioStreamWatchdog] audio recovered endpoint={}", entry.EndpointTag));
+                    Log.Write(std::format(L"[AudioStreamWatchdog] audio present {} ms after restart endpoint={}",
+                                          decision.SinceRestart.count(),
+                                          entry.EndpointTag));
                     break;
                 case AudioStreamEvent::Exhausted:
                     Log.Write(std::format(L"[AudioStreamWatchdog] warning: still silent after {} restarts endpoint={}",
@@ -193,7 +196,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         } else if (decision.Action == AudioStreamAction::Unmute) {
             Release(entry);
         }
-        Report(entry, decision.Event);
+        Report(entry, decision);
         return decision.NextWake;
     }
 

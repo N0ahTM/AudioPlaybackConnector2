@@ -11,7 +11,7 @@
 
 AudioPlaybackConnector2 plays audio from a paired Bluetooth source through a Windows PC using the [AudioPlaybackConnection API](https://learn.microsoft.com/windows/apps/develop/media-playback/enable-remote-audio-playback). It is a per-user tray app built with WinUI 3 and C++/WinRT.
 
-![Tray picker and settings](https://github.com/user-attachments/assets/b530f478-8266-496c-9686-61714ecf16ef)
+![Tray picker and settings](https://github.com/user-attachments/assets/7ab25257-97bd-4f80-93a1-1d17a802dd31)
 
 ## Quick Start
 

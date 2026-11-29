@@ -33,7 +33,49 @@ class SbomTests(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.document))
 
     def test_complete_drop(self):
-        self.assertEqual(verify(self.drop), (2, 1))
+        self.assertEqual(verify(self.drop), (2, 1, 0))
+
+    def add_document(self, name, content):
+        path = self.drop / f"SBOM/vcpkg/{name}/vcpkg.spdx.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(content))
+        self.document["files"].append({"fileName": "./" + path.relative_to(self.drop).as_posix(),
+            "checksums": [{"algorithm": "SHA256", "checksumValue": hashlib.sha256(path.read_bytes()).hexdigest()}]})
+        self.save()
+        return path
+
+    def test_spdx_23_document_is_hashed_without_reference(self):
+        self.add_document("newer", {"spdxVersion": "SPDX-2.3", "documentNamespace": "https://example.test/newer"})
+        self.assertEqual(verify(self.drop), (3, 1, 1))
+
+    def test_only_spdx_23_documents(self):
+        external = self.drop / "SBOM/vcpkg/example/vcpkg.spdx.json"
+        external.write_text(json.dumps({"spdxVersion": "SPDX-2.3", "documentNamespace": "https://example.test/component"}))
+        for entry in self.document["files"]:
+            if entry["fileName"].endswith("example/vcpkg.spdx.json"):
+                entry["checksums"][0]["checksumValue"] = hashlib.sha256(external.read_bytes()).hexdigest()
+        self.document["externalDocumentRefs"] = []
+        self.save()
+        self.assertEqual(verify(self.drop), (2, 0, 1))
+
+    def test_changed_spdx_23_document(self):
+        path = self.add_document("newer", {"spdxVersion": "SPDX-2.3", "documentNamespace": "https://example.test/newer"})
+        path.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+            verify(self.drop)
+
+    def test_unknown_spdx_version(self):
+        self.add_document("future", {"spdxVersion": "SPDX-9.9", "documentNamespace": "https://example.test/future"})
+        with self.assertRaisesRegex(ValueError, "Unsupported vcpkg SPDX version"):
+            verify(self.drop)
+
+    def test_no_vcpkg_documents(self):
+        (self.drop / "SBOM/vcpkg/example/vcpkg.spdx.json").unlink()
+        self.document["files"] = [f for f in self.document["files"] if not f["fileName"].endswith("vcpkg.spdx.json")]
+        self.document["externalDocumentRefs"] = []
+        self.save()
+        with self.assertRaisesRegex(ValueError, "No bundled vcpkg SPDX documents"):
+            verify(self.drop)
 
     def test_changed_package(self):
         (self.drop / "application.msix").write_bytes(b"tampered")

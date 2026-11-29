@@ -24,11 +24,20 @@ def verify(drop):
             raise ValueError(f"SHA256 mismatch: {name}")
     if seen != set(actual):
         raise ValueError(f"Files absent from SBOM: {sorted(set(actual) - seen)}")
+    # sbom-tool links only SPDX 2.2 documents as external references. Newer vcpkg writes SPDX 2.3; those
+    # documents stay in the drop and are covered by the payload hashes checked above.
     bundled = {}
+    unlinked = 0
     for path in (drop / "SBOM/vcpkg").rglob("vcpkg.spdx.json"):
         data = path.read_bytes()
         sbom = json.loads(data)
-        bundled[(sbom["documentNamespace"], hashlib.sha1(data).hexdigest())] = path
+        version = sbom.get("spdxVersion", "SPDX-2.2")
+        if version == "SPDX-2.3":
+            unlinked += 1
+        elif version == "SPDX-2.2":
+            bundled[(sbom["documentNamespace"], hashlib.sha1(data).hexdigest())] = path
+        else:
+            raise ValueError(f"Unsupported vcpkg SPDX version {version}: {path.relative_to(drop).as_posix()}")
     references = set()
     for ref in document.get("externalDocumentRefs", []):
         if ref["checksum"]["algorithm"] != "SHA1":
@@ -37,14 +46,16 @@ def verify(drop):
         if key not in bundled:
             raise ValueError("Referenced SPDX document is not bundled with matching content")
         references.add(key)
-    if not bundled or references != set(bundled):
+    if not bundled and not unlinked:
+        raise ValueError("No bundled vcpkg SPDX documents found")
+    if references != set(bundled):
         raise ValueError("Bundled vcpkg SPDX documents are absent from generated SBOM references")
-    return len(seen), len(references)
+    return len(seen), len(references), unlinked
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drop", type=Path, required=True)
     args = parser.parse_args()
-    files, references = verify(args.drop)
-    print(f"Verified {files} payload hashes and {references} external SPDX documents.")
+    files, references, unlinked = verify(args.drop)
+    print(f"Verified {files} payload hashes, {references} linked and {unlinked} bundled SPDX 2.3 vcpkg documents.")

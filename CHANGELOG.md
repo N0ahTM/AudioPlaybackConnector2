@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Detect a connected device that streams while Windows delivers no audio, and restart the capture path automatically by briefly muting and unmuting its audio session. No Bluetooth reconnect is needed. The same restart runs once after each connection while nothing is audible, and is available as **Help > Restart audio** and `apc2ctl refresh-audio` ([#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1)).
 
 ### Changed
+- Write the log file at most two seconds after a record is queued instead of only when its buffer fills or the app exits, so diagnostics show recent events while the app is running.
 - Remove manual reconnect: the reconnect and "Reconnect all" buttons in the picker, the reconnect action on the connected notification, and the `apc2ctl reconnect` and `reconnect-all` commands. Automatic reconnect after an unexpected connection loss is unchanged; **Retry** on its failure notification now connects.
 
 ### Fixed

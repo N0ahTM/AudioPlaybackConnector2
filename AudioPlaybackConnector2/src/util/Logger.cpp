@@ -242,6 +242,51 @@ struct LogState {
     std::shared_ptr<spdlog::details::thread_pool> Pool;
     std::shared_ptr<spdlog::async_logger> Async;
     std::shared_ptr<spdlog::sinks::sink> File;
+    // Delayed flush. The first persisted record after a flush arms one timer shot, so a burst costs one
+    // write and no record waits longer than FlushDelay. The timer context is this object: the callback
+    // takes the same admission as a caller, and LogRelease cancels and drains the timer before it closes
+    // the queue. Arming happens only inside an admitted call.
+    std::chrono::milliseconds FlushDelay{};
+    std::atomic_bool FlushPending = false;
+    PTP_TIMER FlushTimer = nullptr;
+
+    ~LogState() { CloseFlushTimer(); }
+
+    void ArmFlush() noexcept {
+        if (!FlushTimer || FlushPending.exchange(true, std::memory_order_acq_rel)) return;
+        LARGE_INTEGER relative{};
+        relative.QuadPart = -FlushDelay.count() * 10'000LL;
+        FILETIME dueTime{relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+        SetThreadpoolTimer(FlushTimer, &dueTime, 0, 0);
+    }
+
+    void CloseFlushTimer() noexcept {
+        if (!FlushTimer) return;
+        SetThreadpoolTimer(FlushTimer, nullptr, 0, 0);
+        WaitForThreadpoolTimerCallbacks(FlushTimer, TRUE);
+        CloseThreadpoolTimer(FlushTimer);
+        FlushTimer = nullptr;
+    }
+
+    static void CALLBACK OnFlushTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER) noexcept {
+        auto& state = *static_cast<LogState*>(context);
+        state.FlushPending.store(false, std::memory_order_release);
+        {
+            std::lock_guard lock(state.Mutex);
+            if (state.Closing) return;
+            ++state.ActiveCalls;
+        }
+        try {
+            state.Async->flush();
+        } catch (...) {
+            state.Errors.fetch_add(1, std::memory_order_relaxed);
+        }
+        {
+            std::lock_guard lock(state.Mutex);
+            --state.ActiveCalls;
+        }
+        state.Changed.notify_all();
+    }
 
     void ObserveDrops(std::size_t count) noexcept {
         auto previous = Dropped.load(std::memory_order_relaxed);
@@ -268,6 +313,8 @@ struct LogRelease {
             std::unique_lock lock(state->Mutex);
             state->Changed.wait(lock, [&] { return state->ActiveCalls == 0; });
         }
+        // Admission is closed and no call is active, so nothing can arm the timer again.
+        state->CloseFlushTimer();
         state->ObserveDrops(state->Pool->overrun_counter());
         state->Pool.reset(); // Drains the queue and joins only on this callback.
         state->Async.reset();
@@ -316,7 +363,10 @@ void SubmitLog(std::weak_ptr<LogState> const& weak,
             state->Async->flush();
         else {
             state->Emergency->Add(FormatLogLine(message));
-            if (persist) state->Async->info("{}", Utf16ToUtf8(message));
+            if (persist) {
+                state->Async->info("{}", Utf16ToUtf8(message));
+                state->ArmFlush();
+            }
 #ifdef _DEBUG
             auto output = std::wstring(message) + L"\n";
             OutputDebugStringW(output.c_str());
@@ -330,9 +380,14 @@ void SubmitLog(std::weak_ptr<LogState> const& weak,
 } // namespace details
 
 struct Logger::Impl {
-    explicit Impl(std::filesystem::path const& path, std::size_t capacity, std::size_t rotationBytes)
+    explicit Impl(std::filesystem::path const& path,
+                  std::size_t capacity,
+                  std::size_t rotationBytes,
+                  std::chrono::milliseconds flushDelay)
         : State(std::make_shared<details::LogState>(path)), Release(std::make_unique<details::LogRelease>()) {
-        if (capacity == 0 || rotationBytes == 0) throw std::invalid_argument("Invalid logger limits");
+        if (capacity == 0 || rotationBytes == 0 || flushDelay.count() < 0) {
+            throw std::invalid_argument("Invalid logger limits");
+        }
         Release->State = State;
         Release->Work = CreateThreadpoolWork(details::LogRelease::Run, Release.get(), nullptr);
         THROW_LAST_ERROR_IF(!Release->Work);
@@ -345,14 +400,22 @@ struct Logger::Impl {
         State->Async->set_error_handler([weak = std::weak_ptr(State)](std::string const&) {
             if (auto state = weak.lock()) state->Errors.fetch_add(1, std::memory_order_relaxed);
         });
+        // Without the timer the file is still written when the buffer fills and at shutdown.
+        State->FlushDelay = flushDelay;
+        if (flushDelay.count() > 0) {
+            State->FlushTimer = CreateThreadpoolTimer(details::LogState::OnFlushTimer, State.get(), nullptr);
+        }
     }
 
     std::shared_ptr<details::LogState> State;
     std::unique_ptr<details::LogRelease> Release;
 };
 
-Logger::Logger(std::filesystem::path const& path, std::size_t queueCapacity, std::size_t rotationBytes)
-    : m_impl(std::make_unique<Impl>(path, queueCapacity, rotationBytes)) {}
+Logger::Logger(std::filesystem::path const& path,
+               std::size_t queueCapacity,
+               std::size_t rotationBytes,
+               std::chrono::milliseconds flushDelay)
+    : m_impl(std::make_unique<Impl>(path, queueCapacity, rotationBytes, flushDelay)) {}
 
 Logger::~Logger() noexcept {
     (void)Shutdown();
@@ -456,7 +519,7 @@ void LogSink::RequestFlush() const noexcept {
 Logger::Logger() noexcept {
     try {
         auto path = details::ResolveLogPath();
-        if (!path.empty()) m_impl = std::make_unique<Impl>(path, 10000, 2 * 1024 * 1024);
+        if (!path.empty()) m_impl = std::make_unique<Impl>(path, 10000, 2 * 1024 * 1024, DefaultFlushDelay);
     } catch (...) {
         // Failure to initialize diagnostics must not prevent application startup.
     }

@@ -6,6 +6,7 @@
 #include <core/TrayTooltipBuilder.hpp>
 #include <algorithm>
 #include <climits>
+#include <format>
 #include <utility>
 #include <core/StringResources.hpp>
 #include <core/ThemeHelper.hpp>
@@ -258,7 +259,11 @@ void TrayController::ShowTrayMenu() {
         }
     });
     try {
-        if (m_contextMenu->ShowAt(point)) resetTopmost.release();
+        if (m_contextMenu->ShowAt(point)) {
+            resetTopmost.release();
+        } else {
+            m_log.Write(L"[TrayController] warning: context menu was not shown");
+        }
     } catch (winrt::hresult_error const& ex) {
         m_log.Exception(L"[TrayController] ERROR: failed to show context menu", ex);
     } catch (std::exception const& ex) {
@@ -280,7 +285,14 @@ bool TrayController::ShowDevicePicker(bool toggleIfOpen) noexcept try {
     }
 
     if (flyoutState != PickerFlyoutState::Closed) {
-        m_log.Trace(L"[TrayController] Picker flyout state is not closed, ignoring click");
+        // Persisted in every build: a flyout that never reports Opened or Closed leaves the tray without a
+        // picker, and the reason must be visible in the log.
+        auto const stateName = flyoutState == PickerFlyoutState::Opening   ? L"opening"
+                               : flyoutState == PickerFlyoutState::Closing ? L"closing"
+                                                                           : L"open without flyout";
+        m_log.Write(std::format(L"[TrayController] warning: picker request ignored, flyout state={} for {} ms",
+                                stateName,
+                                GetTickCount64() - m_pickerOpenRequestedTick));
         return false;
     }
 
@@ -310,6 +322,7 @@ bool TrayController::ShowDevicePicker(bool toggleIfOpen) noexcept try {
         return false;
     }
     m_pickerRefreshPending = false;
+    m_pickerOpenRequestedTick = GetTickCount64();
     m_pickerFlyoutState.store(PickerFlyoutState::Opening);
     try {
         m_pickerFlyout = CreatePickerFlyout();

@@ -31,6 +31,9 @@ public:
     virtual bool LaunchPackagedApp() = 0;
 };
 
+// Random identifier for one request; never empty.
+[[nodiscard]] CorrelationId CreateCorrelationId() noexcept;
+
 [[nodiscard]] SendResult SendRequest(Transport& transport,
                                      Request const& request,
                                      Response& response,

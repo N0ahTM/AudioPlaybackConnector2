@@ -53,7 +53,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
-      <AdditionalDependencies>WindowsApp.lib;advapi32.lib;runtimeobject.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>WindowsApp.lib;advapi32.lib;runtimeobject.lib;shell32.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
@@ -122,6 +122,7 @@
     <ClCompile Include="src\ResourcePressureMonitorTests.cpp" />
     <ClCompile Include="src\RuntimeApartmentTests.cpp" />
     <ClCompile Include="src\SettingsLimitsTests.cpp" />
+    <ClCompile Include="src\SecondaryLaunchTests.cpp" />
     <ClCompile Include="src\SingleInstanceGuardTests.cpp" />
     <ClCompile Include="src\StartupTaskCoordinatorTests.cpp" />
     <ClCompile Include="src\TrayTooltipBuilderTests.cpp" />

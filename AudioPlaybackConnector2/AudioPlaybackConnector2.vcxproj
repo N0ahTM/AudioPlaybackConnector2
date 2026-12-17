@@ -90,9 +90,11 @@
       <ProcessorNumber>4</ProcessorNumber>
       <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)res;$(ProjectDir)ui;$(ProjectDir)Generated Files;$(ProjectDir)Generated Files\ui\App;$(ProjectDir)Generated Files\ui\MainWindow;$(ProjectDir)Generated Files\ui\SettingsWindow;$(ProjectDir)Generated Files\ui\DevicePickerView;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>%(AdditionalOptions) /bigobj</AdditionalOptions>
+      <!-- src\app\AppEntry.cpp owns wWinMain: the single-instance decision must run before WinUI starts. -->
+      <PreprocessorDefinitions>DISABLE_XAML_GENERATED_MAIN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>shell32.lib;gdiplus.lib;gdi32.lib;comctl32.lib;shlwapi.lib;dwmapi.lib;shcore.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>shell32.lib;gdiplus.lib;gdi32.lib;comctl32.lib;shlwapi.lib;dwmapi.lib;shcore.lib;advapi32.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <ResourceCompile>
       <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -133,6 +135,7 @@
     <ClInclude Include="include\app\DeviceFactPublicationFence.hpp" />
     <ClInclude Include="include\app\PowerTransitionCoordinator.hpp" />
     <ClInclude Include="include\app\SettingsWindowPresenter.hpp" />
+    <ClInclude Include="include\app\SecondaryLaunch.hpp" />
     <ClInclude Include="include\app\SingleInstanceGuard.hpp" />
     <ClInclude Include="include\app\LatestStartupTaskRequestState.hpp" />
     <ClInclude Include="include\app\StartupTaskCoordinator.hpp" />
@@ -204,6 +207,7 @@
     <ClCompile Include="src\pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="src\app\AppEntry.cpp" />
     <ClCompile Include="src\app\ApplicationHost.cpp" />
     <ClCompile Include="src\app\AdaptiveResourceController.cpp" />
     <ClCompile Include="src\app\SettingsWindowPresenter.cpp" />

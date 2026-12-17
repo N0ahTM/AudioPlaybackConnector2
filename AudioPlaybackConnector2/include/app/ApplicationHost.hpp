@@ -6,7 +6,6 @@
 #include <app/AdaptiveResourceController.hpp>
 #include <app/PowerTransitionCoordinator.hpp>
 #include <app/SettingsWindowPresenter.hpp>
-#include <app/SingleInstanceGuard.hpp>
 #include <app/StartupTaskCoordinator.hpp>
 #include <app/UiRefreshScheduler.hpp>
 #include <app/UiDispatcher.hpp>
@@ -122,7 +121,6 @@ private:
     std::uint64_t m_lastAppEventRevision = 0;
     std::wstring m_appliedLanguage;
     std::optional<bool> m_appliedBackdrop;
-    SingleInstanceGuard m_singleInstanceGuard;
     UINT m_taskbarCreatedMessage = 0;
     static constexpr UiRefreshScheduler::Flags c_visualRefreshRequested = 1U << 0;
     static constexpr UiRefreshScheduler::Flags c_visualRefreshForceError = 1U << 1;

@@ -23,6 +23,9 @@
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp">
       <Filter>Generated Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\app\AppEntry.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
     <ClCompile Include="src\app\ApplicationHost.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
@@ -111,6 +114,9 @@
       <Filter>include\app</Filter>
     </ClInclude>
 
+    <ClInclude Include="include\app\SecondaryLaunch.hpp">
+      <Filter>include\app</Filter>
+    </ClInclude>
     <ClInclude Include="include\app\SingleInstanceGuard.hpp">
       <Filter>include\app</Filter>
     </ClInclude>

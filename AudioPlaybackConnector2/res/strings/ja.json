@@ -10,6 +10,7 @@
   "DeniedBySystem": "システムによって拒否されました",
   "UnknownError": "不明なエラー",
   "AutoReconnectFailed": "自動再接続に失敗しました",
+  "ConnectedNoAudio": "接続済みですが、音声がありません",
   "Settings_Language": "言語",
   "Settings_ConnectOnStartup": "起動時に接続",
   "Settings_ReconnectOnConnectionLoss": "接続中断後に再接続",

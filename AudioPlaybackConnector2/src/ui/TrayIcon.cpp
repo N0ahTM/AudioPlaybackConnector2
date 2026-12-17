@@ -127,6 +127,7 @@ std::wstring_view TrayIconStateToString(TrayIconState state) noexcept {
         case TrayIconState::Idle: return L"Idle";
         case TrayIconState::Connecting: return L"Connecting";
         case TrayIconState::Connected: return L"Connected";
+        case TrayIconState::Warning: return L"Warning";
         case TrayIconState::Error: return L"Error";
     }
     return L"Unknown";
@@ -302,6 +303,7 @@ void TrayIcon::CreateAllIcons() {
 
     decltype(m_hIdle) idle{};
     decltype(m_hConnected) connected{};
+    decltype(m_hWarning) warning{};
     decltype(m_hError) error{};
     decltype(m_hConnecting) connecting{};
     constexpr std::array<float, CONNECTING_FRAME_COUNT> connectingPulse{
@@ -312,6 +314,8 @@ void TrayIcon::CreateAllIcons() {
         try {
             idle[i] = CreateIconFromImage(*baseImage, size, base);
             connected[i] = CreateIconFromImage(*baseImage, size, success);
+            // The full caution color, the brightest frame of the restart pulse, held steady.
+            warning[i] = CreateIconFromImage(*baseImage, size, caution);
             error[i] = CreateIconFromImage(*baseImage, size, critical);
             for (int frame = 0; frame < CONNECTING_FRAME_COUNT; ++frame) {
                 connecting[frame][i] = CreateIconFromImage(
@@ -320,6 +324,7 @@ void TrayIcon::CreateAllIcons() {
         } catch (...) {
             idle[i].reset();
             connected[i].reset();
+            warning[i].reset();
             error[i].reset();
             for (int frame = 0; frame < CONNECTING_FRAME_COUNT; ++frame) {
                 connecting[frame][i].reset();
@@ -329,6 +334,7 @@ void TrayIcon::CreateAllIcons() {
     for (int i = 0; i < SIZE_COUNT; ++i) {
         m_hIdle[i] = std::move(idle[i]);
         m_hConnected[i] = std::move(connected[i]);
+        m_hWarning[i] = std::move(warning[i]);
         m_hError[i] = std::move(error[i]);
         for (int frame = 0; frame < CONNECTING_FRAME_COUNT; ++frame) {
             m_hConnecting[frame][i] = std::move(connecting[frame][i]);
@@ -363,6 +369,7 @@ bool TrayIcon::RefreshIcon(bool applyShell, bool logSuccess) {
     switch (state) {
         case TrayIconState::Idle: hIcon = m_hIdle[sizeIdx].get(); break;
         case TrayIconState::Connected: hIcon = m_hConnected[sizeIdx].get(); break;
+        case TrayIconState::Warning: hIcon = m_hWarning[sizeIdx].get(); break;
         case TrayIconState::Error: hIcon = m_hError[sizeIdx].get(); break;
         case TrayIconState::Connecting:
             hIcon = m_hConnecting[connectingFrame % CONNECTING_FRAME_COUNT][sizeIdx].get();

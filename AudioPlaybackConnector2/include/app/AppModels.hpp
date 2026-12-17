@@ -252,11 +252,21 @@ struct DefaultDeviceSnapshot {
     friend bool operator==(DefaultDeviceSnapshot const&, DefaultDeviceSnapshot const&) = default;
 };
 
+// Audio delivery of the connected devices as judged by the audio stream watchdog.
+enum class AudioDeliveryState {
+    Normal,
+    // The watchdog restarts the capture path after detected silence.
+    Restarting,
+    // A device streams but stayed silent after every restart.
+    Silent,
+};
+
 struct TraySnapshot {
     std::uint64_t Generation = 0;
     std::uint64_t DevicePickerOpenedGeneration = 0;
     std::vector<DeviceSnapshot> ConnectedDevices;
     bool HasBusyOperations = false;
+    AudioDeliveryState AudioDelivery = AudioDeliveryState::Normal;
 
     friend bool operator==(TraySnapshot const&, TraySnapshot const&) = default;
 };

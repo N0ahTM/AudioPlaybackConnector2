@@ -206,6 +206,50 @@ void TestUnknownStreamingStateIsNotAStall() {
     }
 }
 
+void TestHealthFollowsTheSilenceRecovery() {
+    using apc::audio::AudioStreamHealth;
+    Harness h;
+    Check(h.Step(c_paused).Action == AudioStreamAction::None, "a new session must settle first");
+    Check(h.Step(c_paused).Action == AudioStreamAction::Mute, "the connect kick must start");
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+          "the routine connect kick must not be shown as a restart");
+    h.FinishKick(c_paused);
+    Check(h.Step(c_paused).Action == AudioStreamAction::None, "the settled connect kick must end");
+
+    bool sawRestarting = false;
+    bool restartingUntilExhausted = true;
+    bool exhausted = false;
+    for (int i = 0; i < 400 && !exhausted; ++i) {
+        auto const decision = h.Step(c_stalled);
+        auto const health = AudioStreamRecoveryPolicy::Health(h.State);
+        exhausted = decision.Event == AudioStreamEvent::Exhausted;
+        if (health == AudioStreamHealth::Restarting) sawRestarting = true;
+        if (sawRestarting && !exhausted && health != AudioStreamHealth::Restarting) restartingUntilExhausted = false;
+    }
+    Check(sawRestarting, "a silence restart must be shown as restarting");
+    Check(restartingUntilExhausted, "the gaps between silence restarts must stay restarting");
+    Check(exhausted && AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Silent,
+          "a stream that stayed silent after every restart must be shown as silent");
+
+    Check(h.Step(c_paused).Action == AudioStreamAction::None, "a suspended source must not be kicked");
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+          "the end of the streaming episode must clear the silent state");
+}
+
+void TestAudibleAudioClearsTheSilentState() {
+    using apc::audio::AudioStreamHealth;
+    Harness h;
+    h.SkipConnectKick();
+    EndEpisode(h);
+    for (int i = 0; i < 400 && AudioStreamRecoveryPolicy::Health(h.State) != AudioStreamHealth::Silent; ++i) {
+        static_cast<void>(h.Step(c_stalled));
+    }
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Silent, "the budget must be exhausted");
+    Check(h.Step(c_playing).Action == AudioStreamAction::None, "audible audio must not be kicked");
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+          "audible audio must clear the silent state");
+}
+
 } // namespace
 
 int RunAudioStreamRecoveryPolicyTests() {
@@ -219,6 +263,8 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestManualRequest();
     TestLostSessionEndsTheMuteHoldImmediately();
     TestUnknownStreamingStateIsNotAStall();
+    TestHealthFollowsTheSilenceRecovery();
+    TestAudibleAudioClearsTheSilentState();
     if (g_failures.load() == 0) std::cout << "AudioStreamRecoveryPolicy tests passed\n";
     return g_failures.load();
 }

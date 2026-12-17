@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Show the audio stream watchdog in the tray: the icon pulses orange while it restarts a connected device's audio after detected silence, and stays orange with the tooltip "Connected, but no audio" when the device still streams silence after every restart. Paused playback and the routine restart after each connection never change the icon.
+
 ### Changed
 - The log records the app version, Windows build and package at start, connections, disconnections, connection failures with their reason, automatic reconnects and the exit request. Device names and addresses are not written; a short tag correlates the records of one device.
 - Stack traces in the log name the module and offset of each frame instead of raw addresses, and exception records are kept in every build. Release builds no longer keep routine records only because a field such as `lastError=0` contains the word "error".

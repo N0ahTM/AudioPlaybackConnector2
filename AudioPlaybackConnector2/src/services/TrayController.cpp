@@ -452,10 +452,15 @@ bool TrayController::RefreshVisualState(bool forceErrorWhenIdle) {
         m_transientTrayErrorTooltip.clear();
     }
     const bool showTransientError = !hasConnections && !hasBusyOperations && now < m_trayErrorUntil;
+    // A restart after detected silence pulses like a connection attempt; silence after every restart is a steady
+    // caution icon. Routine silence (paused playback) never reaches here: the watchdog only judges streaming audio.
+    const auto audioDelivery = presentation.AudioDelivery;
+    const bool audioRestarting = hasConnections && audioDelivery == apc::app::AudioDeliveryState::Restarting;
+    const bool audioSilent = hasConnections && audioDelivery == apc::app::AudioDeliveryState::Silent;
 
     TrayIconState desiredState = TrayIconState::Idle;
     bool timersReady = true;
-    if (hasBusyOperations) {
+    if (hasBusyOperations || audioRestarting) {
         desiredState = TrayIconState::Connecting;
         if (!m_connectingAnimationTimerActive) {
             if (SetTimer(m_hwnd, c_timerAnimation, 75, nullptr)) {
@@ -467,7 +472,7 @@ bool TrayController::RefreshVisualState(bool forceErrorWhenIdle) {
         }
         KillTimer(m_hwnd, c_timerTransientTrayError);
     } else if (hasConnections) {
-        desiredState = TrayIconState::Connected;
+        desiredState = audioSilent ? TrayIconState::Warning : TrayIconState::Connected;
         KillTimer(m_hwnd, c_timerAnimation);
         m_connectingAnimationTimerActive = false;
         KillTimer(m_hwnd, c_timerTransientTrayError);
@@ -490,6 +495,9 @@ bool TrayController::RefreshVisualState(bool forceErrorWhenIdle) {
 
     if (showTransientError && !m_transientTrayErrorTooltip.empty()) {
         m_trayIcon->SetTooltip(m_transientTrayErrorTooltip);
+    } else if (desiredState == TrayIconState::Warning) {
+        m_trayIcon->SetTooltip(std::wstring(m_strings->Get("AppName")) + L"\n" +
+                               std::wstring(m_strings->Get("ConnectedNoAudio")));
     } else {
         m_trayIcon->SetTooltip(
             apc::tray::BuildTooltip(m_strings->Get("AppName"), m_strings->Get("Privacy_RedactedDevice"), snapshot));

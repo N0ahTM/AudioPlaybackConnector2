@@ -10,6 +10,7 @@
   "DeniedBySystem": "The operation was denied by the system",
   "UnknownError": "Unknown error",
   "AutoReconnectFailed": "Auto-reconnect failed",
+  "ConnectedNoAudio": "Connected, but no audio",
   "Settings_Language": "Language",
   "Settings_ConnectOnStartup": "Connect on startup",
   "Settings_ReconnectOnConnectionLoss": "Reconnect after a connection interruption",

@@ -17,7 +17,8 @@
 /*//////// Tray Icon State ///////////////////////////////////////////////////////////////////////////////////*/
 /*------------------------------------------------------------------------------------------------------------*/
 
-enum class TrayIconState { Idle, Connecting, Connected, Error };
+// Warning is a connected device that streams without audible audio after every restart.
+enum class TrayIconState { Idle, Connecting, Connected, Warning, Error };
 
 [[nodiscard]] std::wstring_view TrayIconStateToString(TrayIconState state) noexcept;
 
@@ -79,6 +80,7 @@ private:
     static constexpr int SIZES[SIZE_COUNT] = {16, 20, 24, 32};
     wil::unique_hicon m_hIdle[SIZE_COUNT];
     wil::unique_hicon m_hConnected[SIZE_COUNT];
+    wil::unique_hicon m_hWarning[SIZE_COUNT];
     wil::unique_hicon m_hError[SIZE_COUNT];
     wil::unique_hicon m_hConnecting[CONNECTING_FRAME_COUNT][SIZE_COUNT];
 

@@ -29,6 +29,7 @@ constexpr AudioStreamSample c_paused{.EndpointFound = true, .SessionFound = true
 constexpr AudioStreamSample c_playing{.EndpointFound = true, .SessionFound = true, .IsStreaming = true, .Peak = 0.05F};
 constexpr AudioStreamSample c_userMuted{
     .EndpointFound = true, .SessionFound = true, .SessionMuted = true, .IsStreaming = true};
+constexpr AudioStreamSample c_stalled{.EndpointFound = true, .SessionFound = true, .IsStreaming = true};
 
 /*------------------------------------------------------------------------------------------------------------*/
 /*//////// Fakes /////////////////////////////////////////////////////////////////////////////////////////////*/
@@ -136,8 +137,9 @@ struct Fixture {
     std::shared_ptr<FakeWorld> World = std::make_shared<FakeWorld>();
     std::unique_ptr<AudioStreamWatchdog> Watchdog;
 
-    Fixture() {
+    explicit Fixture(std::function<void()> healthChanged = {}) {
         apc::audio::AudioStreamWatchdogDependencies dependencies;
+        dependencies.HealthChanged = std::move(healthChanged);
         dependencies.Platform = std::make_unique<FakePlatform>(World);
         dependencies.CreateTimer = [world = World](apc::audio::AudioStreamWatchdogDependencies::Wake wake) {
             {
@@ -339,6 +341,33 @@ void TestDestructionRestoresTheSession() {
     f.World->Fire();
 }
 
+void TestHealthIsPublishedForSilenceRestarts() {
+    using apc::audio::AudioStreamHealth;
+    std::atomic<int> changes{0};
+    Fixture f([&changes] { changes.fetch_add(1); });
+    f.SetSample(L"a", c_paused);
+    f.Watchdog->Reconcile({L"a"});
+    f.World->FireUntilIdle(16);
+    Check(f.Watchdog->Health() == AudioStreamHealth::Normal && changes.load() == 0,
+          "the routine connect kick must not publish a restart");
+
+    f.SetSample(L"a", c_stalled);
+    bool sawRestarting = false;
+    for (int i = 0; i < 400 && f.Watchdog->Health() != AudioStreamHealth::Silent && f.World->Fire(); ++i) {
+        if (f.Watchdog->Health() == AudioStreamHealth::Restarting) sawRestarting = true;
+    }
+    Check(sawRestarting, "a silence restart must be published as restarting");
+    Check(f.Watchdog->Health() == AudioStreamHealth::Silent, "a stream that stays silent must be published as silent");
+    Check(!f.World->IsMuted(L"a"), "the silent state must leave the session unmuted");
+    auto const published = changes.load();
+    Check(published == 2, "restarting and silent must each be published once");
+
+    f.SetSample(L"a", c_paused);
+    f.World->Fire();
+    Check(f.Watchdog->Health() == AudioStreamHealth::Normal && changes.load() == published + 1,
+          "the end of the streaming episode must publish the normal state");
+}
+
 } // namespace
 
 int RunAudioStreamWatchdogTests() {
@@ -352,6 +381,7 @@ int RunAudioStreamWatchdogTests() {
     TestManualRequestAndMultipleDevices();
     TestStopWaitsForTheRunningWake();
     TestDestructionRestoresTheSession();
+    TestHealthIsPublishedForSilenceRestarts();
     if (g_failures.load() == 0) std::cout << "AudioStreamWatchdog tests passed\n";
     return g_failures.load();
 }

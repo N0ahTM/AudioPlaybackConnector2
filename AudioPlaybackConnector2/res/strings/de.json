@@ -10,6 +10,7 @@
   "DeniedBySystem": "Vom System verweigert",
   "UnknownError": "Unbekannter Fehler",
   "AutoReconnectFailed": "Automatische Wiederverbindung fehlgeschlagen",
+  "ConnectedNoAudio": "Verbunden, aber kein Ton",
   "Settings_Language": "Sprache",
   "Settings_ConnectOnStartup": "Beim App-Start verbinden",
   "Settings_ReconnectOnConnectionLoss": "Nach unerwartetem Verbindungsabbruch erneut verbinden",

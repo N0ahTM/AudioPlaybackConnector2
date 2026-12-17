@@ -25,6 +25,26 @@
 namespace util {
 
 namespace details {
+std::wstring FormatCodeAddress(void const* address) {
+    HMODULE module = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(address),
+                           &module) &&
+        module) {
+        wchar_t path[MAX_PATH]{};
+        auto const length = GetModuleFileNameW(module, path, MAX_PATH);
+        if (length != 0 && length < MAX_PATH) {
+            std::wstring_view const modulePath(path, length);
+            auto const separator = modulePath.find_last_of(L"\\/");
+            auto const name = separator == std::wstring_view::npos ? modulePath : modulePath.substr(separator + 1);
+            return std::format(L"{}+0x{:X}",
+                               name,
+                               reinterpret_cast<std::uintptr_t>(address) - reinterpret_cast<std::uintptr_t>(module));
+        }
+    }
+    return std::format(L"0x{:X}", reinterpret_cast<std::uintptr_t>(address));
+}
+
 inline std::wstring CaptureCurrentStackTrace(std::size_t skip = 2, std::size_t maxFrames = 12) noexcept {
     try {
         void* stack[32]{};
@@ -33,7 +53,7 @@ inline std::wstring CaptureCurrentStackTrace(std::size_t skip = 2, std::size_t m
         std::wstring result;
         for (std::size_t i = 0; i < frames; ++i) {
             if (!result.empty()) result += L" <- ";
-            result += std::format(L"0x{:X}", reinterpret_cast<std::uintptr_t>(stack[i]));
+            result += FormatCodeAddress(stack[i]);
         }
         return result;
     } catch (...) {
@@ -496,21 +516,32 @@ std::filesystem::path LogSink::Path() const {
 void LogSink::Write(std::wstring_view message) const noexcept {
     details::SubmitLog(m_state, message, false);
 }
+// Exception records are persisted in every build, independent of the wording of their context.
 void LogSink::Exception(std::wstring_view context, winrt::hresult_error const& error) const noexcept {
-    Trace(L"{0}: 0x{1:08X} {2}", context, static_cast<std::uint32_t>(error.code()), error.message());
-    Trace(L"{0} stack: {1}", context, details::CaptureCurrentStackTrace());
+    try {
+        Write(std::format(
+            L"{}: 0x{:08X} {}", context, static_cast<std::uint32_t>(error.code()), std::wstring_view(error.message())));
+        Write(std::format(L"{} stack: {}", context, details::CaptureCurrentStackTrace()));
+    } catch (...) {
+    }
 }
 void LogSink::Exception(std::wstring_view context, std::exception const& error) const noexcept {
     try {
-        Trace(L"{0}: {1}", context, Utf8ToUtf16(error.what()));
+        try {
+            Write(std::format(L"{}: {}", context, Utf8ToUtf16(error.what())));
+        } catch (...) {
+            Write(std::format(L"{}: standard exception", context));
+        }
+        Write(std::format(L"{} stack: {}", context, details::CaptureCurrentStackTrace()));
     } catch (...) {
-        Trace(L"{0}: standard exception", context);
     }
-    Trace(L"{0} stack: {1}", context, details::CaptureCurrentStackTrace());
 }
 void LogSink::UnknownException(std::wstring_view context) const noexcept {
-    Trace(L"{0}: unknown exception", context);
-    Trace(L"{0} stack: {1}", context, details::CaptureCurrentStackTrace());
+    try {
+        Write(std::format(L"{}: unknown exception", context));
+        Write(std::format(L"{} stack: {}", context, details::CaptureCurrentStackTrace()));
+    } catch (...) {
+    }
 }
 void LogSink::RequestFlush() const noexcept {
     details::SubmitLog(m_state, {}, true);
@@ -531,26 +562,42 @@ Logger::Logger() noexcept {
 /*//////// Debug Logging /////////////////////////////////////////////////////////////////////////////////////*/
 /*------------------------------------------------------------------------------------------------------------*/
 
-#ifndef _DEBUG
-namespace {
-bool ShouldPersistReleaseTrace(std::wstring_view message) noexcept {
+bool util::details::IsReleaseTracePersisted(std::wstring_view message) noexcept {
     try {
         const std::wstring lower = util::LowerInvariant(message);
 
-        constexpr std::array<std::wstring_view, 9> keywords{
-            L"error", L"failed", L"warning", L"crash", L"exception", L"denied", L"timeout", L"corrupt", L"unsupported"};
-        return std::ranges::any_of(keywords, [&](auto keyword) { return lower.find(keyword) != std::wstring::npos; });
+        constexpr std::array<std::wstring_view, 10> keywords{L"error",
+                                                             L"failed",
+                                                             L"warning",
+                                                             L"crash",
+                                                             L"exception",
+                                                             L"denied",
+                                                             L"timeout",
+                                                             L"corrupt",
+                                                             L"unsupported",
+                                                             L"ok=false"};
+        auto const isWordCharacter = [](wchar_t character) {
+            return std::iswalnum(character) != 0 || character == L'_';
+        };
+        for (auto const keyword : keywords) {
+            for (auto at = lower.find(keyword); at != std::wstring::npos; at = lower.find(keyword, at + 1)) {
+                auto end = at + keyword.size();
+                if (end < lower.size() && lower[end] == L's') ++end;
+                const bool startsWord = at == 0 || !isWordCharacter(lower[at - 1]);
+                const bool endsWord = end == lower.size() || !isWordCharacter(lower[end]);
+                if (startsWord && endsWord) return true;
+            }
+        }
+        return false;
     } catch (...) {
         return true;
     }
 }
-} // namespace
-#endif
 
 void util::LogSink::Trace(std::wstring_view message) const noexcept {
 #ifdef _DEBUG
     details::SubmitLog(m_state, message, false);
 #else
-    details::SubmitLog(m_state, message, false, ShouldPersistReleaseTrace(message));
+    details::SubmitLog(m_state, message, false, details::IsReleaseTracePersisted(message));
 #endif
 }

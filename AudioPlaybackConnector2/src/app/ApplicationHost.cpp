@@ -1,5 +1,6 @@
 #include <pch.h>
 #include <windows.h>
+#include <appmodel.h>
 #include <commctrl.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 
@@ -32,6 +33,37 @@ constexpr int c_hiddenAnchorCoordinate = -32000;
 constexpr auto c_mainWindowLoadedTimeout = std::chrono::seconds{15};
 
 using OperationStatus = apc::app::AppActionStatus;
+
+// Correlates the log records of one device without writing its Bluetooth address.
+std::wstring DeviceLogTag(std::wstring_view deviceId) {
+    std::uint32_t hash = 2166136261U;
+    for (auto const character : deviceId) {
+        hash = (hash ^ static_cast<std::uint32_t>(character)) * 16777619U;
+    }
+    return std::format(L"#{:04x}", (hash ^ (hash >> 16)) & 0xFFFFU);
+}
+
+std::wstring_view ConnectionFailureName(apc::app::DeviceConnectionErrorEvent::Reason reason) noexcept {
+    using Reason = apc::app::DeviceConnectionErrorEvent::Reason;
+    switch (reason) {
+        case Reason::TimedOut: return L"timed-out";
+        case Reason::Denied: return L"denied";
+        case Reason::ReconnectExhausted: return L"reconnect-exhausted";
+        case Reason::Unknown: break;
+    }
+    return L"unknown";
+}
+
+std::wstring CurrentPackageFamilyNameText() {
+    UINT32 length = 0;
+    if (GetCurrentPackageFamilyName(&length, nullptr) != ERROR_INSUFFICIENT_BUFFER || length == 0) {
+        return L"unpackaged";
+    }
+    std::wstring familyName(length, L'\0');
+    if (GetCurrentPackageFamilyName(&length, familyName.data()) != ERROR_SUCCESS || length == 0) return L"unknown";
+    familyName.resize(length - 1);
+    return familyName;
+}
 
 OperationStatus ToUiActionStatus(UiDispatcher::ActionResult result) noexcept {
     switch (result) {
@@ -118,6 +150,12 @@ void ApplicationHost::Start() {
         return;
     }
     m_log.Trace(L"[App] OnLaunched started");
+    // Persisted in every build: identifies the binary and its symbols for every later record of this session.
+    m_log.Write(std::format(L"[App] started version={} windows={} package={} pid={}",
+                            util::crash::AppVersionText(),
+                            util::crash::WindowsVersionText(),
+                            CurrentPackageFamilyNameText(),
+                            GetCurrentProcessId()));
     try {
         SetupMainWindow();
     } catch (winrt::hresult_error const& ex) {
@@ -659,17 +697,31 @@ void ApplicationHost::HandleAppEvent(apc::app::AppController::EventNotification 
         [this](auto const& event) {
             using T = std::decay_t<decltype(event)>;
             using namespace apc::app;
+            // Connection records are persisted in every build: they are the timeline for audio and tray reports.
             if constexpr (std::is_same_v<T, DeviceConnectedEvent>) {
+                m_log.Write(std::format(L"[Device] connected device={}", DeviceLogTag(event.Id.View())));
                 if (m_deviceService->IsDeviceConnected(event.Id.View())) {
                     m_powerTransitionCoordinator.NotifyDeviceConnected(event.Id.View());
                     ScheduleDeviceVisualRefresh(c_visualRefreshRequested);
                 }
             } else if constexpr (std::is_same_v<T, DeviceDisconnectedEvent>) {
+                m_log.Write(std::format(
+                    L"[Device] disconnected device={} notify={}", DeviceLogTag(event.Id.View()), event.NotifyUser));
                 ScheduleDeviceVisualRefresh(c_visualRefreshRequested);
             } else if constexpr (std::is_same_v<T, DeviceConnectionErrorEvent>) {
+                m_log.Write(std::format(L"[Device] connection failed device={} reason={} code={}",
+                                        DeviceLogTag(event.Id.View()),
+                                        ConnectionFailureName(event.FailureReason),
+                                        static_cast<int>(event.Code)));
                 if (m_trayController) m_trayController->SetConnectionError(event.FailureReason);
                 ScheduleDeviceVisualRefresh(c_visualRefreshRequested | c_visualRefreshForceError);
 
+            } else if constexpr (std::is_same_v<T, AutoReconnectTriggeredEvent>) {
+                m_log.Write(
+                    std::format(L"[Device] automatic reconnect started device={}", DeviceLogTag(event.Id.View())));
+            } else if constexpr (std::is_same_v<T, AutoReconnectFailedEvent>) {
+                m_log.Write(
+                    std::format(L"[Device] automatic reconnect gave up device={}", DeviceLogTag(event.Id.View())));
             } else if constexpr (std::is_same_v<T, DeviceStatusChangedEvent>) {
                 ScheduleDeviceVisualRefresh(event.State == DeviceConnectionState::Failed
                                                 ? c_visualRefreshRequested | c_visualRefreshForceError
@@ -706,6 +758,8 @@ bool ApplicationHost::ShowSettingsWindow() {
 }
 
 void ApplicationHost::ExitApplication() noexcept {
+    // Persisted in every build: a session that ends without this record was terminated or crashed.
+    m_log.Write(L"[App] exit requested");
     m_log.Trace(L"[App] ExitApplication() started");
     auto const settingsWindowClosed = PerformTeardown(SettingsShutdownMode::Flush);
     auto const mainWindowClosed = CloseMainWindow(L"application-exit");

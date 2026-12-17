@@ -96,6 +96,9 @@
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\SingleInstanceGuard.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\app\UiStallMonitor.hpp">
+      <Filter>Headers\App</Filter>
+    </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\StartupTaskCoordinator.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
@@ -244,6 +247,9 @@
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\SingleInstanceGuard.cpp">
+      <Filter>Source\App</Filter>
+    </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\app\UiStallMonitor.cpp">
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\StartupTaskCoordinator.cpp">

@@ -65,6 +65,7 @@ int RunSecondaryLaunchTests();
 int RunSingleInstanceGuardTests();
 int RunStartupTaskCoordinatorTests();
 int RunTrayTooltipBuilderTests();
+int RunUiStallMonitorTests();
 
 namespace {
 struct Suite {
@@ -173,6 +174,7 @@ int main(int argc, char** argv) {
         Suite{"SingleInstanceGuard", RunSingleInstanceGuardTests},
         Suite{"StartupTaskCoordinator", RunStartupTaskCoordinatorTests},
         Suite{"TrayTooltipBuilder", RunTrayTooltipBuilderTests},
+        Suite{"UiStallMonitor", RunUiStallMonitorTests},
     };
     if (!selectedSuite.empty() && std::ranges::find(suites, selectedSuite, &Suite::Name) == suites.end()) {
         std::cerr << "Unknown suite: " << selectedSuite << '\n';

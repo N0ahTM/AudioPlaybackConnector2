@@ -334,5 +334,13 @@ CrashHandlers::~CrashHandlers() noexcept {
     }
 }
 
+bool WriteProcessDump(std::filesystem::path const& path) noexcept {
+    try {
+        return details::WriteMiniDump(path.c_str(), nullptr).Success;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace crash
 } // namespace util

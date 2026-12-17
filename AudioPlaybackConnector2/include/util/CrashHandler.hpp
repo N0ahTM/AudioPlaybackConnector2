@@ -33,6 +33,10 @@ private:
 
 void CheckAndPromptCrashReports(std::filesystem::path const& logPath, StringResources const& strings);
 
+// Writes a minidump of this process with the stacks of all threads. For a live process, from a thread other than
+// the one being diagnosed; never from a crash handler.
+[[nodiscard]] bool WriteProcessDump(std::filesystem::path const& path) noexcept;
+
 // File version of the running executable and the Windows build, as written into crash reports and the log.
 [[nodiscard]] std::wstring AppVersionText();
 [[nodiscard]] std::wstring WindowsVersionText();

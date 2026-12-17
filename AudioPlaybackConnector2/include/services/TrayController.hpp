@@ -98,6 +98,8 @@ private:
     [[nodiscard]] bool ApplyPendingTrayUpdates() noexcept;
     [[nodiscard]] bool EnsureDevicePickerViewCreated() noexcept;
     void TryHideDevicePicker() noexcept;
+    // Discards a flyout that never reported Opened or Closed, so the next request opens a new one.
+    void AbandonStuckDevicePicker() noexcept;
     void ShowSettingsAfterPickerClosed();
     void ReleaseDevicePickerOnUIThread() noexcept;
     void LaunchBluetoothSettings();
@@ -149,8 +151,14 @@ private:
         Closing,
     };
     std::atomic<PickerFlyoutState> m_pickerFlyoutState{PickerFlyoutState::Closed};
-    // UI thread only: when the current open request started, for the ignored-request diagnostic.
+    // UI thread only: when the current open request started and when the flyout began closing. A request that
+    // finds the flyout in Opening or Closing for c_pickerStuckRecoveryMs abandons it instead of being ignored.
     ULONGLONG m_pickerOpenRequestedTick = 0;
+    ULONGLONG m_pickerClosingTick = 0;
+    static constexpr ULONGLONG c_pickerStuckRecoveryMs = 2000;
+    // UI thread only: Flyout.Hide during opening fails (E_INVALIDARG) and the flyout then never raises Closed, so
+    // a hide requested while opening runs from the Opened handler.
+    bool m_hidePickerAfterOpen = false;
     std::atomic_uint64_t m_pickerOpenedGeneration{0};
     std::mutex m_pickerOpenedMutex;
     std::condition_variable_any m_pickerOpenedChanged;

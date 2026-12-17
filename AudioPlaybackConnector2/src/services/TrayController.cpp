@@ -285,15 +285,21 @@ bool TrayController::ShowDevicePicker(bool toggleIfOpen) noexcept try {
     }
 
     if (flyoutState != PickerFlyoutState::Closed) {
-        // Persisted in every build: a flyout that never reports Opened or Closed leaves the tray without a
-        // picker, and the reason must be visible in the log.
+        // Persisted in every build: a flyout that never reports Opened or Closed would leave the tray without a
+        // picker, so it is abandoned once it has been stuck long enough, and the reason is visible in the log.
         auto const stateName = flyoutState == PickerFlyoutState::Opening   ? L"opening"
                                : flyoutState == PickerFlyoutState::Closing ? L"closing"
                                                                            : L"open without flyout";
-        m_log.Write(std::format(L"[TrayController] warning: picker request ignored, flyout state={} for {} ms",
-                                stateName,
-                                GetTickCount64() - m_pickerOpenRequestedTick));
-        return false;
+        auto const since = flyoutState == PickerFlyoutState::Closing ? m_pickerClosingTick : m_pickerOpenRequestedTick;
+        auto const elapsedMs = GetTickCount64() - since;
+        if (flyoutState != PickerFlyoutState::Open && elapsedMs < c_pickerStuckRecoveryMs) {
+            m_log.Write(std::format(
+                L"[TrayController] warning: picker request ignored, flyout state={} for {} ms", stateName, elapsedMs));
+            return false;
+        }
+        m_log.Write(std::format(
+            L"[TrayController] warning: picker flyout stuck, state={} for {} ms; recreating it", stateName, elapsedMs));
+        AbandonStuckDevicePicker();
     }
 
     if (m_suppressNextTraySelectAfterPickerClosedOverTrayIcon) {
@@ -322,6 +328,7 @@ bool TrayController::ShowDevicePicker(bool toggleIfOpen) noexcept try {
         return false;
     }
     m_pickerRefreshPending = false;
+    m_hidePickerAfterOpen = false;
     m_pickerOpenRequestedTick = GetTickCount64();
     m_pickerFlyoutState.store(PickerFlyoutState::Opening);
     try {
@@ -840,6 +847,11 @@ void TrayController::TryHideDevicePicker() noexcept {
 
     auto const previousState = m_pickerFlyoutState.load();
     if (previousState == PickerFlyoutState::Closed || previousState == PickerFlyoutState::Closing) return;
+    if (previousState == PickerFlyoutState::Opening) {
+        m_hidePickerAfterOpen = true;
+        m_log.Trace(L"[TrayController] Picker hide deferred until the flyout has opened");
+        return;
+    }
 
     auto restoreVisiblePresentation = [&]() noexcept {
         m_pickerFlyoutState.store(previousState);
@@ -855,6 +867,7 @@ void TrayController::TryHideDevicePicker() noexcept {
         NotifyResourceStateChanged(true);
     };
 
+    m_pickerClosingTick = GetTickCount64();
     m_pickerFlyoutState.store(PickerFlyoutState::Closing);
     try {
         m_pickerFlyout.Hide();
@@ -868,6 +881,42 @@ void TrayController::TryHideDevicePicker() noexcept {
         restoreVisiblePresentation();
         m_log.UnknownException(L"[TrayController] ERROR: failed to hide device picker");
     }
+}
+
+void TrayController::AbandonStuckDevicePicker() noexcept {
+    // Late events of the abandoned flyout no longer match m_pickerFlyout, so its handlers ignore them.
+    auto stuck = std::exchange(m_pickerFlyout, nullptr);
+    m_pickerFlyoutState.store(PickerFlyoutState::Closed);
+    m_hidePickerAfterOpen = false;
+    m_pickerRefreshPending = false;
+    m_openSettingsAfterPickerClosed = false;
+    if (stuck) {
+        try {
+            stuck.Hide();
+        } catch (...) {
+        }
+        try {
+            // Detach the picker view so the next flyout can host it.
+            stuck.Content(nullptr);
+        } catch (...) {
+            m_releaseDevicePickerPending = true;
+        }
+    }
+    if (m_devicePickerView) {
+        try {
+            auto impl = m_devicePickerView.as<winrt::AudioPlaybackConnector2::implementation::DevicePickerView>();
+            impl->SetPresentationActive(false);
+            impl->CancelLoadDevices();
+        } catch (...) {
+            m_releaseDevicePickerPending = true;
+        }
+    }
+    // A view still parented to the abandoned flyout cannot be reused; the next request creates a new one.
+    if (m_releaseDevicePickerPending) ReleaseDevicePickerOnUIThread();
+    if (m_hwnd && IsWindow(m_hwnd)) {
+        SetWindowPos(m_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    NotifyResourceStateChanged(false);
 }
 
 void TrayController::ReleaseDevicePickerOnUIThread() noexcept {
@@ -929,6 +978,7 @@ Controls::Flyout TrayController::CreatePickerFlyout() {
                     self->m_pickerFlyout.Content().as<winrt::Microsoft::UI::Xaml::DependencyObject>(),
                     self->m_useSystemBackdropEffects->load(std::memory_order_relaxed),
                     self->m_log);
+                if (std::exchange(self->m_hidePickerAfterOpen, false)) self->TryHideDevicePicker();
             }
         } catch (winrt::hresult_error const& ex) {
             log.Exception(L"[TrayController] ERROR: Picker flyout opened handler failed", ex);
@@ -946,7 +996,9 @@ Controls::Flyout TrayController::CreatePickerFlyout() {
             if (!self || self->m_isTearingDown.load() || !closingFlyout || self->m_pickerFlyout != closingFlyout) {
                 return;
             }
-            self->m_pickerFlyoutState.store(PickerFlyoutState::Closing);
+            if (self->m_pickerFlyoutState.exchange(PickerFlyoutState::Closing) != PickerFlyoutState::Closing) {
+                self->m_pickerClosingTick = GetTickCount64();
+            }
             if (self->m_devicePickerView) {
                 auto impl =
                     self->m_devicePickerView.as<winrt::AudioPlaybackConnector2::implementation::DevicePickerView>();
@@ -981,6 +1033,7 @@ Controls::Flyout TrayController::CreatePickerFlyout() {
             self->m_pickerFlyoutState.store(PickerFlyoutState::Closed);
             self->m_pickerFlyout = nullptr;
             self->m_pickerRefreshPending = false;
+            self->m_hidePickerAfterOpen = false;
             self->NotifyResourceStateChanged(false);
             if (self->m_releaseDevicePickerPending) {
                 self->ReleaseDevicePickerOnUIThread();

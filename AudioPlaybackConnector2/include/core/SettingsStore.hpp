@@ -136,6 +136,9 @@ public:
     // Shutdown has one executor; concurrent callers receive its stored core result and wait for publication
     // drain unless they are the active publisher invoking shutdown from a callback.
     [[nodiscard]] bool FlushNow(unsigned int maximumAttempts = 1) noexcept;
+    // Moves the debounce deadline of pending changes to now, so the persistence worker writes them at once. Never
+    // waits and never performs storage I/O on the caller; safe on the UI thread during a power suspend.
+    void RequestFlush() noexcept;
     // One total budget covers I/O, worker completion, concurrent shutdown and callback drain. False means
     // incomplete persistence/drain; admission is nevertheless closed. Already-entered storage/callback code
     // retains its state until it returns. No later completion may change the public settings snapshot.

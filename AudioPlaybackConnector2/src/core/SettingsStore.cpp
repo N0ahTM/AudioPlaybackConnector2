@@ -878,6 +878,18 @@ bool SettingsStore::FlushNow(unsigned int maximumAttempts) noexcept {
     return impl->FlushSynchronously(maximumAttempts);
 }
 
+void SettingsStore::RequestFlush() noexcept {
+    const auto impl = m_impl;
+    const auto now = impl->wakeup->Now();
+    {
+        std::scoped_lock lock(impl->mutex);
+        if (impl->closing || impl->shutdownRequested || impl->revision == impl->persistedRevision) return;
+        impl->timerArmed = true;
+        impl->due = now;
+    }
+    impl->NotifyChanged();
+}
+
 bool SettingsStore::Shutdown(SettingsShutdownMode mode,
                              unsigned int maximumAttempts,
                              std::chrono::milliseconds timeBudget) noexcept {

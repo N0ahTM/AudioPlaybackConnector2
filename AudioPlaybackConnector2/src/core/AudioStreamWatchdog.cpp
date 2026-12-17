@@ -220,22 +220,66 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         return decision.NextWake;
     }
 
+    // Owned by the admitted wake. Restores every session this watchdog muted and forgets the devices.
+    void ReleaseEntries() noexcept {
+        for (auto& entry : Entries)
+            Release(entry);
+        Entries.clear();
+        PublishHealth(AudioStreamHealth::Normal);
+    }
+
     void OnWake() noexcept {
         std::vector<std::wstring> desired;
         std::vector<std::wstring> manual;
+        bool paused = false;
         {
             std::scoped_lock lock(Mutex);
-            if (Stopped || Paused) return;
+            if (Stopped) return;
             if (Running) {
                 Rerun = true;
                 return;
             }
             Running = true;
-            desired = Desired;
-            manual = std::exchange(Manual, {});
+            paused = Paused;
+            if (!paused) {
+                desired = Desired;
+                manual = std::exchange(Manual, {});
+            }
         }
 
         std::optional<std::chrono::milliseconds> nextWake;
+        if (!paused) Observe(desired, manual, nextWake);
+
+        // A pause that is pending now is completed by this wake, which still owns Entries; Quiesce never waits.
+        bool rerun = false;
+        bool halted = false;
+        for (;;) {
+            bool releaseForPause = false;
+            {
+                std::scoped_lock lock(Mutex);
+                if (Paused && !Stopped && !Entries.empty()) {
+                    releaseForPause = true;
+                } else {
+                    Running = false;
+                    rerun = std::exchange(Rerun, false);
+                    halted = Stopped || Paused;
+                }
+            }
+            if (!releaseForPause) break;
+            ReleaseEntries();
+        }
+        Idle.notify_all();
+        if (halted) return;
+        if (rerun) {
+            Arm(std::chrono::milliseconds::zero());
+        } else if (nextWake) {
+            Arm(*nextWake);
+        }
+    }
+
+    void Observe(std::vector<std::wstring> const& desired,
+                 std::vector<std::wstring> const& manual,
+                 std::optional<std::chrono::milliseconds>& nextWake) noexcept {
         auto health = AudioStreamHealth::Normal;
         try {
             for (auto& entry : Entries) {
@@ -259,45 +303,32 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
             nextWake = AudioStreamRecoveryPolicy::SampleInterval;
         }
         PublishHealth(health);
-
-        bool rerun = false;
-        bool halted = false;
-        {
-            std::scoped_lock lock(Mutex);
-            Running = false;
-            rerun = std::exchange(Rerun, false);
-            halted = Stopped || Paused;
-        }
-        Idle.notify_all();
-        if (halted) return;
-        if (rerun) {
-            Arm(std::chrono::milliseconds::zero());
-        } else if (nextWake) {
-            Arm(*nextWake);
-        }
     }
 
-    void Drain(bool terminal) noexcept {
+    void Pause() noexcept {
+        {
+            std::scoped_lock lock(Mutex);
+            if (Stopped || Paused) return;
+            Paused = true;
+            Manual.clear();
+        }
+        // The running wake releases the sessions when it finishes; otherwise this armed one does.
+        Arm(std::chrono::milliseconds::zero());
+    }
+
+    void Drain() noexcept {
         {
             std::unique_lock lock(Mutex);
             if (Stopped) return;
-            if (terminal) {
-                Stopped = true;
-                Desired.clear();
-            } else {
-                Paused = true;
-            }
+            Stopped = true;
+            Desired.clear();
             Manual.clear();
             Idle.wait(lock, [this] { return !Running; });
         }
         for (auto& entry : Entries)
             Release(entry);
         Entries.clear();
-        if (terminal) {
-            Health.store(AudioStreamHealth::Normal);
-        } else {
-            PublishHealth(AudioStreamHealth::Normal);
-        }
+        Health.store(AudioStreamHealth::Normal);
     }
 };
 
@@ -354,7 +385,7 @@ std::size_t AudioStreamWatchdog::RequestKick(std::vector<std::wstring> const& de
 }
 
 void AudioStreamWatchdog::Quiesce() noexcept {
-    m_state->Drain(false);
+    m_state->Pause();
 }
 
 void AudioStreamWatchdog::Resume() noexcept {
@@ -367,7 +398,7 @@ void AudioStreamWatchdog::Resume() noexcept {
 }
 
 void AudioStreamWatchdog::Stop() noexcept {
-    m_state->Drain(true);
+    m_state->Drain();
 }
 
 AudioStreamHealth AudioStreamWatchdog::Health() const noexcept {

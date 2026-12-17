@@ -141,11 +141,10 @@ void PowerTransitionCoordinator::Cancel() noexcept {
     CancelResumeReconnectTimer();
 }
 
-void PowerTransitionCoordinator::HandleSuspend(
-    std::function<void()> const& flushSettings,
-    std::function<std::vector<std::wstring>()> const& suspendDevices) noexcept {
+std::optional<std::uint64_t>
+PowerTransitionCoordinator::BeginSuspend(std::function<void()> const& requestSettingsFlush) noexcept {
     try {
-        if (m_exiting.load() || m_powerSuspended) return;
+        if (m_exiting.load() || m_powerSuspended) return std::nullopt;
         m_powerSuspended = true;
         std::shared_ptr<const ResumeReconnectCallback> retired;
         std::uint64_t generation;
@@ -157,14 +156,35 @@ void PowerTransitionCoordinator::HandleSuspend(
             generation = ++m_resumeState->Generation;
         }
         CancelResumeReconnectTimer();
-        if (flushSettings) flushSettings();
-        auto activeDeviceIds = suspendDevices ? suspendDevices() : std::vector<std::wstring>{};
-        {
-            std::scoped_lock lock(m_resumeState->Mutex);
-            if (m_resumeState->Generation != generation || m_exiting.load()) return;
-            m_resumeState->BeginCycle(std::move(activeDeviceIds));
-            m_resumeState->Cancelled = false;
-        }
+        if (requestSettingsFlush) requestSettingsFlush();
+        return generation;
+    } catch (...) {
+        m_resumeState->Log.Trace(
+            L"[PowerTransitionCoordinator] Suspend failed; recovery generation remains invalidated");
+        return std::nullopt;
+    }
+}
+
+void PowerTransitionCoordinator::CompleteSuspend(std::uint64_t generation,
+                                                 std::vector<std::wstring> activeDeviceIds) noexcept {
+    try {
+        std::scoped_lock lock(m_resumeState->Mutex);
+        if (m_resumeState->Generation != generation || m_exiting.load()) return;
+        m_resumeState->BeginCycle(std::move(activeDeviceIds));
+        m_resumeState->Cancelled = false;
+    } catch (...) {
+        m_resumeState->Log.Trace(
+            L"[PowerTransitionCoordinator] Suspend completion failed; recovery generation remains invalidated");
+    }
+}
+
+void PowerTransitionCoordinator::HandleSuspend(
+    std::function<void()> const& flushSettings,
+    std::function<std::vector<std::wstring>()> const& suspendDevices) noexcept {
+    auto const generation = BeginSuspend(flushSettings);
+    if (!generation) return;
+    try {
+        CompleteSuspend(*generation, suspendDevices ? suspendDevices() : std::vector<std::wstring>{});
     } catch (...) {
         m_resumeState->Log.Trace(
             L"[PowerTransitionCoordinator] Suspend failed; recovery generation remains invalidated");

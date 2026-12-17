@@ -276,6 +276,32 @@ void TestSuspendCallbackCannotRestoreCancelledRecovery() {
     Check(!delivered, "cancellation reentered during suspend must fence the returned recovery targets");
 }
 
+void TestDeferredSuspendCompletionIsFencedByGeneration() {
+    std::atomic_bool exiting = false;
+    PowerTransitionCoordinator coordinator(exiting, UnavailableScheduler);
+    bool flushRequested = false;
+    auto const first = coordinator.BeginSuspend([&] { flushRequested = true; });
+    Check(first.has_value() && flushRequested, "a suspend must start and request a settings flush");
+    Check(!coordinator.BeginSuspend({}).has_value(), "a second suspend before resume must be ignored");
+    coordinator.Cancel();
+    coordinator.CompleteSuspend(*first, {L"alpha"});
+    bool delivered = false;
+    coordinator.HandleResume({}, [&](auto, auto, auto) { delivered = true; });
+    Check(!delivered, "a completion after cancellation must not create recovery targets");
+
+    auto const second = coordinator.BeginSuspend({});
+    Check(second.has_value() && *second != *first, "a new cycle must start a new generation");
+    coordinator.CompleteSuspend(*first, {L"stale"});
+    coordinator.CompleteSuspend(*second, {L"beta"});
+    std::vector<std::wstring> deliveredIds;
+    coordinator.HandleResume({}, [&](auto ids, auto, auto completed) {
+        deliveredIds = ids;
+        completed(std::move(ids));
+    });
+    Check(deliveredIds == std::vector<std::wstring>{L"beta"},
+          "only the completion of the current suspend may provide recovery targets");
+}
+
 void TestNativeResumeTimerCancelsWhileDeliveryIsBlocked() {
     struct DeliveryProbe {
         std::binary_semaphore Entered{0};
@@ -326,6 +352,7 @@ int RunPowerTransitionCoordinatorTests() {
     TestResumeCancelDuringDeliveryRejectsLateCompletionAndTicks();
     TestResumeCallbackCaptureRetiresUnlockedAndTimerOutlivesFacade();
     TestSuspendCallbackCannotRestoreCancelledRecovery();
+    TestDeferredSuspendCompletionIsFencedByGeneration();
     TestNativeResumeTimerCancelsWhileDeliveryIsBlocked();
     return g_failures;
 }

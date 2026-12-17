@@ -27,7 +27,9 @@
 #include <memory>
 #include <optional>
 #include <stop_token>
+#include <string>
 #include <string_view>
+#include <vector>
 
 /*------------------------------------------------------------------------------------------------------------*/
 /*//////// Application Host //////////////////////////////////////////////////////////////////////////////////*/
@@ -73,6 +75,9 @@ private:
     void SetupDeviceEvents();
     void HandlePowerSuspend();
     void HandlePowerResume();
+    struct PowerSuspendWork;
+    void StartPowerSuspendWork(std::uint64_t generation, std::chrono::steady_clock::time_point requestedAt);
+    void CompletePowerSuspend(std::uint64_t generation, std::vector<std::wstring> recoveryDeviceIds);
     void ScheduleDeviceVisualRefresh(UiRefreshScheduler::Flags refresh);
     bool RefreshDeviceVisuals(UiRefreshScheduler::Flags flags);
 
@@ -136,5 +141,10 @@ private:
     std::shared_ptr<UiDispatcher> m_uiDispatcher;
     std::unique_ptr<UiRefreshScheduler> m_visualRefresh;
     PowerTransitionCoordinator m_powerTransitionCoordinator{m_exiting, {}, m_log};
+    // UI thread only. The device part of a suspend runs on this work; a resume that arrives before it completed
+    // runs after the completion, so the devices are never resumed before they were suspended.
+    std::unique_ptr<PowerSuspendWork> m_powerSuspendWork;
+    bool m_powerSuspendInFlight = false;
+    bool m_powerResumeDeferred = false;
     SettingsWindowPresenter m_settingsWindowPresenter{m_log, m_strings};
 };

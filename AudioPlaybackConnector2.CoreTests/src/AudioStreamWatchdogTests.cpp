@@ -221,8 +221,12 @@ void TestQuiesceRestoresAndResumeObservesAgain() {
     f.SetSample(L"a", c_paused);
     f.Watchdog->Reconcile({L"a"});
     f.DriveUntilMuted(L"a");
+    auto const calls = f.World->MuteCallCount();
     f.Watchdog->Quiesce();
-    Check(!f.World->IsMuted(L"a"), "quiesce must restore a session the watchdog muted");
+    Check(f.World->MuteCallCount() == calls, "quiesce must not call the platform on the caller's thread");
+    Check(f.World->Fire(), "quiesce must arm a wake that restores the sessions");
+    Check(!f.World->IsMuted(L"a"), "the wake armed by quiesce must restore a session the watchdog muted");
+    Check(!f.World->Fire(), "a quiesced watchdog must not re-arm the timer after restoring");
     auto const arms = f.World->ArmCount;
     f.Watchdog->Reconcile({L"a", L"b"});
     Check(f.World->ArmCount == arms, "a quiesced watchdog must not arm the timer");
@@ -327,6 +331,34 @@ void TestStopWaitsForTheRunningWake() {
     Check(!f.World->Armed.has_value(), "a wake that finishes during stop must not re-arm the timer");
 }
 
+void TestQuiesceDuringAWakeNeverWaits() {
+    Fixture f;
+    f.SetSample(L"a", c_paused);
+    f.Watchdog->Reconcile({L"a"});
+    f.DriveUntilMuted(L"a");
+    auto const entered = std::make_shared<std::binary_semaphore>(0);
+    auto const release = std::make_shared<std::binary_semaphore>(0);
+    {
+        std::scoped_lock lock(f.World->Mutex);
+        f.World->EnteredObserve = entered;
+        f.World->ReleaseObserve = release;
+    }
+    std::thread wake([&] { f.World->Fire(); });
+    entered->acquire();
+    f.Watchdog->Quiesce();
+    Check(f.World->IsMuted(L"a"), "quiesce must return while the admitted wake still owns the session");
+    f.World->Fire();
+    {
+        std::scoped_lock lock(f.World->Mutex);
+        f.World->EnteredObserve.reset();
+        f.World->ReleaseObserve.reset();
+    }
+    release->release();
+    wake.join();
+    Check(!f.World->IsMuted(L"a"), "the running wake must restore the session when it sees the pause");
+    Check(!f.World->Fire(), "a paused watchdog must not keep its timer armed");
+}
+
 void TestDestructionRestoresTheSession() {
     Fixture f;
     f.SetSample(L"a", c_paused);
@@ -380,6 +412,7 @@ int RunAudioStreamWatchdogTests() {
     TestUserMutedSessionIsNeverChanged();
     TestManualRequestAndMultipleDevices();
     TestStopWaitsForTheRunningWake();
+    TestQuiesceDuringAWakeNeverWaits();
     TestDestructionRestoresTheSession();
     TestHealthIsPublishedForSilenceRestarts();
     if (g_failures.load() == 0) std::cout << "AudioStreamWatchdog tests passed\n";

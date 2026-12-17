@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <winrt/base.h>
@@ -22,6 +23,14 @@ namespace util {
 namespace details {
 struct LogState;
 struct EmergencyState;
+
+// Release builds persist a trace record only when it names a failure as a word of its own, so a field such as
+// "lastError=0" does not keep a routine record.
+[[nodiscard]] bool IsReleaseTracePersisted(std::wstring_view message) noexcept;
+
+// "module+0xOFFSET" for a code address inside a loaded module, so a stack matches the symbols of that build
+// despite address space layout randomization; the raw address otherwise.
+[[nodiscard]] std::wstring FormatCodeAddress(void const* address);
 } // namespace details
 
 // Owns only the emergency path and bounded tail, never an asynchronous worker.

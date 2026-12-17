@@ -404,4 +404,12 @@ void CheckAndPromptCrashReports(std::filesystem::path const& logPath, StringReso
     }
 }
 
+std::wstring AppVersionText() {
+    return details::GetAppVersionString();
+}
+
+std::wstring WindowsVersionText() {
+    return details::GetWindowsVersionString();
+}
+
 } // namespace util::crash

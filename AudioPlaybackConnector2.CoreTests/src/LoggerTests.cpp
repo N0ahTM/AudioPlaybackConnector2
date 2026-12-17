@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -286,6 +287,35 @@ int RunLoggerTests() {
         }
         std::this_thread::sleep_for(20ms);
         Check(Read(path).find("rejected after") == std::string::npos, "no record may be admitted after shutdown");
+    }
+    {
+        using util::details::IsReleaseTracePersisted;
+        Check(IsReleaseTracePersisted(L"[TrayController] ERROR: failed to hide device picker"),
+              "a record naming a failure must be persisted in release builds");
+        Check(IsReleaseTracePersisted(L"[TrayIcon] Reregister NIM_SETVERSION ok=false lastError=1460"),
+              "an explicit ok=false result must be persisted");
+        Check(IsReleaseTracePersisted(L"[CrashHandler] Installed global crash handlers"),
+              "a failure word followed by a space must be persisted");
+        Check(IsReleaseTracePersisted(L"[Settings] 2 warnings"), "a plural failure word must be persisted");
+        Check(!IsReleaseTracePersisted(L"[TrayIcon] Reregister NIM_SETVERSION ok=true lastError=0"),
+              "an error field inside an identifier must not keep a routine record");
+        Check(!IsReleaseTracePersisted(L"[App] RefreshTrayVisualState forceErrorWhenIdle=false transientError=false"),
+              "error flags inside identifiers must not keep a routine record");
+    }
+    {
+        auto const heapAddress = std::make_unique<int>(0);
+        Check(util::details::FormatCodeAddress(heapAddress.get()).starts_with(L"0x"),
+              "an address outside every module must stay a raw address");
+
+        auto path = directory / L"exception.log";
+        util::Logger logger(path, 1000, 2 * 1024 * 1024, 0ms);
+        logger.Sink().UnknownException(L"[Test] neutral context");
+        Check(logger.Shutdown(5s), "shutdown must drain the exception record");
+        auto const text = Read(path);
+        Check(text.find("[Test] neutral context: unknown exception") != std::string::npos,
+              "an exception record must be persisted regardless of the wording of its context");
+        Check(text.find(".exe+0x") != std::string::npos,
+              "an exception stack must name the module and offset of each frame");
     }
     return g_failures.load();
 }

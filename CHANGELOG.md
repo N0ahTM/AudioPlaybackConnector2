@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The log records the app version, Windows build and package at start, connections, disconnections, connection failures with their reason, automatic reconnects and the exit request. Device names and addresses are not written; a short tag correlates the records of one device.
+- Stack traces in the log name the module and offset of each frame instead of raw addresses, and exception records are kept in every build. Release builds no longer keep routine records only because a field such as `lastError=0` contains the word "error".
+
 ### Fixed
 - Starting the app while it is already running no longer crashes the second process on exit. A start from the Start menu now opens the device picker of the running app; a startup task or notification start ends silently.
 - The device picker no longer stays unavailable until restart after a double-click on the tray icon while it opens. A hide requested during opening waits for the picker to open, and a picker that neither opens nor closes within two seconds is recreated on the next click.

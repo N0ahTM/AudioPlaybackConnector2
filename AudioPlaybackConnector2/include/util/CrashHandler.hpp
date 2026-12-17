@@ -6,6 +6,7 @@ class StringResources;
 
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace util::crash {
 
@@ -31,5 +32,9 @@ private:
 };
 
 void CheckAndPromptCrashReports(std::filesystem::path const& logPath, StringResources const& strings);
+
+// File version of the running executable and the Windows build, as written into crash reports and the log.
+[[nodiscard]] std::wstring AppVersionText();
+[[nodiscard]] std::wstring WindowsVersionText();
 
 } // namespace util::crash

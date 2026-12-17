@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Show the audio stream watchdog in the tray: the icon pulses orange while it restarts a connected device's audio after detected silence, and stays orange with the tooltip "Connected, but no audio" when the device still streams silence after every restart. Paused playback and the routine restart after each connection never change the icon.
+- Detect a blocked UI: when the app stops responding for three seconds, the log records how long and in which step, and the first time per session a local memory dump is written to the `Diagnostics` folder next to the log. At most three dumps are kept; they stay on the PC unless you share them.
 
 ### Changed
 - The log records the app version, Windows build and package at start, connections, disconnections, connection failures with their reason, automatic reconnects and the exit request. Device names and addresses are not written; a short tag correlates the records of one device.

@@ -120,6 +120,9 @@
     <ClInclude Include="include\app\SingleInstanceGuard.hpp">
       <Filter>include\app</Filter>
     </ClInclude>
+    <ClInclude Include="include\app\UiStallMonitor.hpp">
+      <Filter>include\app</Filter>
+    </ClInclude>
     <ClInclude Include="include\app\PowerTransitionCoordinator.hpp">
       <Filter>include\app</Filter>
     </ClInclude>

@@ -19,7 +19,11 @@
 #include <util/RuntimeApartment.hpp>
 #include <util/Util.hpp>
 
+#include <algorithm>
+#include <filesystem>
+#include <optional>
 #include <utility>
+#include <vector>
 
 using namespace winrt;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -224,6 +228,9 @@ void ApplicationHost::Start() {
 
 bool ApplicationHost::PerformTeardown(SettingsShutdownMode settingsShutdownMode) noexcept {
     if (m_exiting.exchange(true)) return m_teardownWindowCloseSucceeded.load();
+    // The subclass no longer answers pings once m_exiting is set. Stop waits only for a running tick.
+    if (m_uiStallMonitor) m_uiStallMonitor->Stop();
+    m_uiStallMonitor.reset();
     // Request pipe-handler cancellation before waiting for controller calls. A
     // handler may be waiting for this UI thread to process show/settings work;
     // Stop() still drains the server after the controller has rejected new work.
@@ -485,6 +492,7 @@ void ApplicationHost::OnMainWindowLoaded(Controls::Grid const& root) noexcept tr
     ScheduleDeviceVisualRefresh(c_visualRefreshRequested);
 
     m_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+    StartUiStallMonitor();
     util::crash::CheckAndPromptCrashReports(m_log.Path(), *m_strings);
     m_log.Trace(L"[App] Initialization complete");
 } catch (winrt::hresult_error const& ex) {
@@ -680,6 +688,7 @@ void ApplicationHost::HandlePowerSuspend() {
     // Windows leaves about two seconds after PBT_APMSUSPEND and reports a hang for a blocked UI thread, so nothing
     // here waits: the watchdog, the settings writer and the device service finish on their own threads.
     auto const requestedAt = std::chrono::steady_clock::now();
+    auto const step = EnterUiStep(L"power-suspend");
     m_log.Write(L"[Power] suspend");
     if (m_audioStreamWatchdog) m_audioStreamWatchdog->Quiesce();
     auto const generation = m_powerTransitionCoordinator.BeginSuspend([settings = m_settingsStore] {
@@ -734,6 +743,7 @@ void ApplicationHost::HandlePowerResume() {
         return;
     }
     auto const requestedAt = std::chrono::steady_clock::now();
+    auto const step = EnterUiStep(L"power-resume");
     m_log.Write(L"[Power] resume");
     auto logDuration = wil::scope_exit([&]() noexcept {
         try {
@@ -780,8 +790,54 @@ void ApplicationHost::ScheduleDeviceVisualRefresh(UiRefreshScheduler::Flags refr
     if (m_visualRefresh) m_visualRefresh->Request(refresh);
 }
 
+void ApplicationHost::StartUiStallMonitor() {
+    m_uiStallPingMessage = RegisterWindowMessageW(L"AudioPlaybackConnector2.UiStallPing");
+    if (m_uiStallPingMessage == 0 || !m_hwnd) {
+        m_log.Write(L"[UiStall] warning: ping message unavailable, UI stall detection disabled");
+        return;
+    }
+    auto const hwnd = m_hwnd;
+    auto const message = m_uiStallPingMessage;
+    auto const directory = m_log.Path().parent_path() / L"Diagnostics";
+    m_uiStallMonitor = std::make_unique<UiStallMonitor>(
+        m_log,
+        // Runs on the monitor's timer thread; posting never waits for the UI thread.
+        [hwnd, message] { return PostMessageW(hwnd, message, 0, 0) != FALSE; },
+        [directory]() -> std::optional<std::filesystem::path> {
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            // Keeps the two newest earlier dumps; one is written per session at most.
+            std::vector<std::filesystem::path> earlier;
+            for (auto const& entry : std::filesystem::directory_iterator(directory, error)) {
+                if (entry.path().filename().wstring().starts_with(L"UiStall_") && entry.path().extension() == L".dmp")
+                    earlier.push_back(entry.path());
+            }
+            std::ranges::sort(earlier);
+            for (std::size_t index = 0; index + 2 < earlier.size(); ++index) {
+                std::filesystem::remove(earlier[index], error);
+            }
+            SYSTEMTIME time{};
+            GetLocalTime(&time);
+            auto path = directory / std::format(L"UiStall_{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
+                                                time.wYear,
+                                                time.wMonth,
+                                                time.wDay,
+                                                time.wHour,
+                                                time.wMinute,
+                                                time.wSecond);
+            if (!util::crash::WriteProcessDump(path)) return std::nullopt;
+            return path;
+        });
+}
+
+std::optional<UiStallMonitor::StepScope> ApplicationHost::EnterUiStep(wchar_t const* step) noexcept {
+    if (!m_uiStallMonitor) return std::nullopt;
+    return m_uiStallMonitor->EnterStep(step);
+}
+
 bool ApplicationHost::RefreshDeviceVisuals(UiRefreshScheduler::Flags flags) {
     if (m_exiting.load()) return false;
+    auto const step = EnterUiStep(L"tray-refresh");
     // Rendering may pump window messages that tear down the host's tray ownership.
     auto tray = m_trayController;
     if (!tray) return true;
@@ -812,6 +868,7 @@ void ApplicationHost::HandleAppEvent(apc::app::AppController::EventNotification 
     if (m_exiting.load() || !m_appController || notification.Revision <= m_lastAppEventRevision) return;
     m_lastAppEventRevision = notification.Revision;
     if (!m_appController->IsCurrent(notification)) return;
+    auto const step = EnterUiStep(L"app-event");
     std::visit(
         [this](auto const& event) {
             using T = std::decay_t<decltype(event)>;
@@ -870,6 +927,7 @@ void ApplicationHost::HandleAppEvent(apc::app::AppController::EventNotification 
 
 bool ApplicationHost::ShowSettingsWindow() {
     if (m_exiting.load()) return false;
+    auto const step = EnterUiStep(L"settings-window");
     m_log.Trace(L"[App] ShowSettingsWindow()");
     auto placement =
         m_trayController ? m_trayController->GetSettingsWindowPlacement() : util::CalculateSettingsWindowPlacement();
@@ -922,7 +980,13 @@ LRESULT CALLBACK ApplicationHost::SubclassProc(
         return DefSubclassProc(hwnd, msg, wParam, lParam);
     }
 
+    if (host->m_uiStallPingMessage != 0 && msg == host->m_uiStallPingMessage) {
+        if (host->m_uiStallMonitor) host->m_uiStallMonitor->Answer();
+        return 0;
+    }
+
     if (host->m_trayController && msg == host->m_trayController->TrayCallbackMessage()) {
+        auto const step = host->EnterUiStep(L"tray-message");
         host->m_trayController->HandleTrayMessage(wParam, lParam);
         return 0;
     }

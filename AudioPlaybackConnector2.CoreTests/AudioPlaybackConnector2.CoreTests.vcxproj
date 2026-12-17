@@ -126,6 +126,7 @@
     <ClCompile Include="src\SingleInstanceGuardTests.cpp" />
     <ClCompile Include="src\StartupTaskCoordinatorTests.cpp" />
     <ClCompile Include="src\TrayTooltipBuilderTests.cpp" />
+    <ClCompile Include="src\UiStallMonitorTests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\TestCheck.hpp" />

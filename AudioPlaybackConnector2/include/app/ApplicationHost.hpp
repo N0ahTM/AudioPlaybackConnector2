@@ -9,6 +9,7 @@
 #include <app/StartupTaskCoordinator.hpp>
 #include <app/UiRefreshScheduler.hpp>
 #include <app/UiDispatcher.hpp>
+#include <app/UiStallMonitor.hpp>
 
 #include <core/AudioStreamWatchdog.hpp>
 #include <core/DeviceService.hpp>
@@ -80,6 +81,9 @@ private:
     void CompletePowerSuspend(std::uint64_t generation, std::vector<std::wstring> recoveryDeviceIds);
     void ScheduleDeviceVisualRefresh(UiRefreshScheduler::Flags refresh);
     bool RefreshDeviceVisuals(UiRefreshScheduler::Flags flags);
+    void StartUiStallMonitor();
+    // Names the UI work for a stall record until the scope ends; empty before the monitor starts.
+    [[nodiscard]] std::optional<UiStallMonitor::StepScope> EnterUiStep(wchar_t const* step) noexcept;
 
     /*------------------------------------------------------------------------------------------------------------*/
     /*//////// Actions ///////////////////////////////////////////////////////////////////////////////////////////*/
@@ -146,5 +150,8 @@ private:
     std::unique_ptr<PowerSuspendWork> m_powerSuspendWork;
     bool m_powerSuspendInFlight = false;
     bool m_powerResumeDeferred = false;
+    // UI thread only. Started after initialization; teardown stops it before anything else.
+    std::unique_ptr<UiStallMonitor> m_uiStallMonitor;
+    UINT m_uiStallPingMessage = 0;
     SettingsWindowPresenter m_settingsWindowPresenter{m_log, m_strings};
 };

@@ -137,6 +137,7 @@
     <ClInclude Include="include\app\SettingsWindowPresenter.hpp" />
     <ClInclude Include="include\app\SecondaryLaunch.hpp" />
     <ClInclude Include="include\app\SingleInstanceGuard.hpp" />
+    <ClInclude Include="include\app\UiStallMonitor.hpp" />
     <ClInclude Include="include\app\LatestStartupTaskRequestState.hpp" />
     <ClInclude Include="include\app\StartupTaskCoordinator.hpp" />
     <ClInclude Include="include\app\StartupTaskSnapshot.hpp" />

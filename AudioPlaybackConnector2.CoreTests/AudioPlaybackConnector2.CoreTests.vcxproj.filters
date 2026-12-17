@@ -198,6 +198,9 @@
     <ClCompile Include="src\SingleInstanceGuardTests.cpp">
       <Filter>Tests\Application</Filter>
     </ClCompile>
+    <ClCompile Include="src\UiStallMonitorTests.cpp">
+      <Filter>Tests\Application</Filter>
+    </ClCompile>
     <ClCompile Include="src\StartupTaskCoordinatorTests.cpp">
       <Filter>Tests\Application</Filter>
     </ClCompile>

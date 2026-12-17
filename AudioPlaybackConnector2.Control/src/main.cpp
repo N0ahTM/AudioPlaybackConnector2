@@ -1,5 +1,4 @@
 #include <windows.h>
-#include <bcrypt.h>
 
 #include <control/CommandClient.hpp>
 #include <control/CliParser.hpp>
@@ -7,7 +6,6 @@
 #include <control/CommandProtocol.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -65,26 +63,6 @@ void WriteStderr(std::wstring_view text) {
     WriteStream(STD_ERROR_HANDLE, text);
 }
 
-apc::control::CorrelationId CreateCorrelationId() noexcept {
-    apc::control::CorrelationId value;
-    if (BCryptGenRandom(nullptr,
-                        reinterpret_cast<PUCHAR>(&value),
-                        static_cast<ULONG>(sizeof(value)),
-                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 &&
-        !value.Empty()) {
-        return value;
-    }
-
-    static std::atomic_uint64_t fallbackSequence = 0;
-    LARGE_INTEGER counter{};
-    QueryPerformanceCounter(&counter);
-    value.High = static_cast<uint64_t>(counter.QuadPart) ^ GetTickCount64() ^
-                 (static_cast<uint64_t>(GetCurrentProcessId()) << 32);
-    value.Low = ++fallbackSequence ^ (static_cast<uint64_t>(GetCurrentThreadId()) << 32);
-    if (value.Empty()) value.Low = 1;
-    return value;
-}
-
 } // namespace
 
 int Run(int argc, wchar_t** argv, bool jsonRequestedOnError, apc::control::ExitCode& unexpectedFailureCode) {
@@ -102,7 +80,7 @@ int Run(int argc, wchar_t** argv, bool jsonRequestedOnError, apc::control::ExitC
         return static_cast<int>(parsed.ExitCode);
     }
 
-    parsed.Request.CorrelationId = CreateCorrelationId();
+    parsed.Request.CorrelationId = apc::control::client::CreateCorrelationId();
     apc::control::Response response;
     apc::control::client::Win32CommandTransport transport;
     unexpectedFailureCode = apc::control::ExitCode::Indeterminate;

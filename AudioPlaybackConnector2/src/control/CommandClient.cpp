@@ -1,7 +1,10 @@
 #include <control/CommandClient.hpp>
 #include <control/CommandPipeIo.hpp>
 
+#include <bcrypt.h>
+
 #include <algorithm>
+#include <atomic>
 
 namespace apc::control::client {
 namespace {
@@ -22,6 +25,26 @@ SendResult ReplayIndeterminate(Transport& transport,
     return SendResult::Indeterminate;
 }
 } // namespace
+
+CorrelationId CreateCorrelationId() noexcept {
+    CorrelationId value;
+    if (BCryptGenRandom(nullptr,
+                        reinterpret_cast<PUCHAR>(&value),
+                        static_cast<ULONG>(sizeof(value)),
+                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 &&
+        !value.Empty()) {
+        return value;
+    }
+
+    static std::atomic_uint64_t fallbackSequence = 0;
+    LARGE_INTEGER counter{};
+    QueryPerformanceCounter(&counter);
+    value.High = static_cast<uint64_t>(counter.QuadPart) ^ GetTickCount64() ^
+                 (static_cast<uint64_t>(GetCurrentProcessId()) << 32);
+    value.Low = ++fallbackSequence ^ (static_cast<uint64_t>(GetCurrentThreadId()) << 32);
+    if (value.Empty()) value.Low = 1;
+    return value;
+}
 
 SendResult SendRequest(Transport& transport,
                        Request const& request,

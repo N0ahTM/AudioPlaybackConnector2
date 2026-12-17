@@ -192,6 +192,9 @@
     <ClCompile Include="src\ResourcePressureMonitorTests.cpp">
       <Filter>Tests\Application</Filter>
     </ClCompile>
+    <ClCompile Include="src\SecondaryLaunchTests.cpp">
+      <Filter>Tests\Application</Filter>
+    </ClCompile>
     <ClCompile Include="src\SingleInstanceGuardTests.cpp">
       <Filter>Tests\Application</Filter>
     </ClCompile>

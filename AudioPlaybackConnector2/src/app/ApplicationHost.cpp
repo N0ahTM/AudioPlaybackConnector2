@@ -117,10 +117,6 @@ void ApplicationHost::Start() {
         m_log.Trace(L"[App] Start ignored because initialization already began");
         return;
     }
-    if (!m_singleInstanceGuard.TryAcquire(L"AudioPlaybackConnector2_SingleInstance_v2")) {
-        ExitProcess(0);
-        return;
-    }
     m_log.Trace(L"[App] OnLaunched started");
     try {
         SetupMainWindow();

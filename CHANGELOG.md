@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Starting the app while it is already running no longer crashes the second process on exit. A start from the Start menu now opens the device picker of the running app; a startup task or notification start ends silently.
+
 ## [0.9.3] - 2026-11-29
 
 ### Added

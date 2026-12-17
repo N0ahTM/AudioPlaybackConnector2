@@ -90,6 +90,9 @@
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\ResourcePressureState.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\app\SecondaryLaunch.hpp">
+      <Filter>Headers\App</Filter>
+    </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\SingleInstanceGuard.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
@@ -235,6 +238,9 @@
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\ResourcePressureState.cpp">
+      <Filter>Source\App</Filter>
+    </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\app\SecondaryLaunch.cpp">
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\SingleInstanceGuard.cpp">

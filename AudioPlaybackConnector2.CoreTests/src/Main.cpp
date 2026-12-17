@@ -61,6 +61,7 @@ int RunRatingPromptPolicyTests();
 int RunResourcePressureMonitorTests();
 int RunRuntimeApartmentTests();
 int RunSettingsLimitsTests();
+int RunSecondaryLaunchTests();
 int RunSingleInstanceGuardTests();
 int RunStartupTaskCoordinatorTests();
 int RunTrayTooltipBuilderTests();
@@ -168,6 +169,7 @@ int main(int argc, char** argv) {
         Suite{"ResourcePressureMonitor", RunResourcePressureMonitorTests},
         Suite{"RuntimeApartment", RunRuntimeApartmentTests},
         Suite{"SettingsLimits", RunSettingsLimitsTests},
+        Suite{"SecondaryLaunch", RunSecondaryLaunchTests},
         Suite{"SingleInstanceGuard", RunSingleInstanceGuardTests},
         Suite{"StartupTaskCoordinator", RunStartupTaskCoordinatorTests},
         Suite{"TrayTooltipBuilder", RunTrayTooltipBuilderTests},

@@ -248,6 +248,12 @@ void TestNativeTransportRejectsForeignIdentityAndUnpackagedActivation() {
         Check(!transport.LaunchPackagedApp(), "an unpackaged client must not synthesize a package activation target");
     }
 }
+void TestCorrelationIdsAreNonEmptyAndDistinct() {
+    auto const first = apc::control::client::CreateCorrelationId();
+    auto const second = apc::control::client::CreateCorrelationId();
+    Check(!first.Empty() && !second.Empty(), "a generated correlation id must never be empty");
+    Check(first != second, "consecutive correlation ids must differ");
+}
 } // namespace
 
 int RunCommandClientTests() {
@@ -258,5 +264,6 @@ int RunCommandClientTests() {
     TestOverallDeadlineBoundsReplay();
     TestLaunchAndReplayBoundaries();
     TestNativeTransportRejectsForeignIdentityAndUnpackagedActivation();
+    TestCorrelationIdsAreNonEmptyAndDistinct();
     return g_failures;
 }

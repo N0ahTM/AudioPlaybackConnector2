@@ -45,7 +45,9 @@ The app does this automatically. While a device is connected it reads two values
 
 To trigger the restart yourself, use **Help > Restart audio** in Settings or `apc2ctl refresh-audio`. The manual equivalent is to mute and unmute the entry named after the device ("… A2DP SNK") in **Settings > System > Sound > Volume mixer**.
 
-If the device stays silent, check that the source's playback position advances and that it uses this PC as its output, then check the Windows output device and volume. The connected indicator reports connection state; it does not measure audible playback. Each automatic or manual restart is recorded in the app log as `[AudioStreamWatchdog]`; copy the diagnostics from **Help** before changing anything else and include them in a report.
+The tray icon pulses orange while such a restart after detected silence runs. When a device still streams without audible audio after all three restarts, the icon stays orange and its tooltip reads "Connected, but no audio" until audio arrives or the source stops streaming. A paused source never changes the icon, and the routine restart after each connection is not shown.
+
+If the device stays silent, check that the source's playback position advances and that it uses this PC as its output, then check the Windows output device and volume. Each automatic or manual restart is recorded in the app log as `[AudioStreamWatchdog]`; copy the diagnostics from **Help** before changing anything else and include them in a report.
 
 ## Collect Bluetooth audio and sleep diagnostics
 

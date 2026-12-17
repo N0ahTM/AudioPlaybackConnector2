@@ -5,6 +5,7 @@
 #include <wil/resource.h>
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <format>
 #include <mutex>
@@ -79,6 +80,15 @@ std::unique_ptr<AudioStreamTimer> CreateNativeTimer(AudioStreamWatchdogDependenc
     return L"none";
 }
 
+[[nodiscard]] int Severity(AudioStreamHealth health) noexcept {
+    switch (health) {
+        case AudioStreamHealth::Restarting: return 2;
+        case AudioStreamHealth::Silent: return 1;
+        case AudioStreamHealth::Normal: break;
+    }
+    return 0;
+}
+
 [[nodiscard]] std::vector<std::wstring> Normalize(std::vector<std::wstring> ids) {
     std::erase_if(ids, [](std::wstring const& id) { return id.empty(); });
     std::ranges::sort(ids);
@@ -105,6 +115,8 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
     std::unique_ptr<AudioStreamPlatform> Platform;
     std::function<std::chrono::steady_clock::time_point()> Now;
     std::unique_ptr<AudioStreamTimer> Timer;
+    std::function<void()> HealthChanged;
+    std::atomic<AudioStreamHealth> Health{AudioStreamHealth::Normal};
 
     // Protects only the inbox and admission flags below. Platform calls, logging and timer arming run unlocked.
     std::mutex Mutex;
@@ -121,6 +133,14 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
 
     void Arm(std::chrono::milliseconds delay) const noexcept {
         if (Timer) Timer->Arm(delay);
+    }
+
+    void PublishHealth(AudioStreamHealth health) noexcept {
+        if (Health.exchange(health) == health || !HealthChanged) return;
+        try {
+            HealthChanged();
+        } catch (...) {
+        }
     }
 
     void Release(Entry& entry) noexcept {
@@ -216,6 +236,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         }
 
         std::optional<std::chrono::milliseconds> nextWake;
+        auto health = AudioStreamHealth::Normal;
         try {
             for (auto& entry : Entries) {
                 if (!std::ranges::binary_search(desired, entry.Id)) Release(entry);
@@ -230,11 +251,14 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
             for (auto& entry : Entries) {
                 auto const wake = Advance(entry, std::ranges::find(manual, entry.Id) != manual.end());
                 nextWake = nextWake ? std::min(*nextWake, wake) : wake;
+                auto const entryHealth = AudioStreamRecoveryPolicy::Health(entry.Recovery);
+                if (Severity(entryHealth) > Severity(health)) health = entryHealth;
             }
         } catch (...) {
             Log.UnknownException(L"[AudioStreamWatchdog] wake failed");
             nextWake = AudioStreamRecoveryPolicy::SampleInterval;
         }
+        PublishHealth(health);
 
         bool rerun = false;
         bool halted = false;
@@ -269,6 +293,11 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         for (auto& entry : Entries)
             Release(entry);
         Entries.clear();
+        if (terminal) {
+            Health.store(AudioStreamHealth::Normal);
+        } else {
+            PublishHealth(AudioStreamHealth::Normal);
+        }
     }
 };
 
@@ -279,6 +308,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
 AudioStreamWatchdog::AudioStreamWatchdog(AudioStreamWatchdogDependencies dependencies)
     : m_state(std::make_shared<State>()) {
     m_state->Log = dependencies.Log;
+    m_state->HealthChanged = std::move(dependencies.HealthChanged);
     m_state->Platform = dependencies.Platform ? std::move(dependencies.Platform) : CreateWindowsAudioStreamPlatform();
     m_state->Now = dependencies.Now ? std::move(dependencies.Now) : [] { return std::chrono::steady_clock::now(); };
     AudioStreamWatchdogDependencies::Wake wake = [weak = std::weak_ptr(m_state)] {
@@ -338,6 +368,10 @@ void AudioStreamWatchdog::Resume() noexcept {
 
 void AudioStreamWatchdog::Stop() noexcept {
     m_state->Drain(true);
+}
+
+AudioStreamHealth AudioStreamWatchdog::Health() const noexcept {
+    return m_state->Health.load();
 }
 
 } // namespace apc::audio

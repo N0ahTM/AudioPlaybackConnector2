@@ -146,4 +146,15 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
     return Observe(state, sample, now, manualRequest);
 }
 
+AudioStreamHealth AudioStreamRecoveryPolicy::Health(AudioStreamRecoveryState const& state) noexcept {
+    if (state.Phase != AudioStreamPhase::Observing) {
+        return state.LastKickReason == AudioStreamKickReason::Connected ? AudioStreamHealth::Normal
+                                                                        : AudioStreamHealth::Restarting;
+    }
+    // WasStreaming ends both states when the source suspends or the session disappears.
+    if (!state.WasStreaming) return AudioStreamHealth::Normal;
+    if (state.AwaitingRecovery) return AudioStreamHealth::Restarting;
+    return state.ExhaustionReported ? AudioStreamHealth::Silent : AudioStreamHealth::Normal;
+}
+
 } // namespace apc::audio

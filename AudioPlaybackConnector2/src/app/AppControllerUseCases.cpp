@@ -979,6 +979,15 @@ AppSnapshot AppController::BuildSnapshot(std::vector<DeviceRecord> devices,
     for (auto const& device : snapshot.Devices) {
         if (device.IsConnected) snapshot.Tray.ConnectedDevices.push_back(device);
     }
+    if (m_audioStreams && !snapshot.Tray.ConnectedDevices.empty()) {
+        switch (m_audioStreams->Health()) {
+            case apc::audio::AudioStreamHealth::Restarting:
+                snapshot.Tray.AudioDelivery = AudioDeliveryState::Restarting;
+                break;
+            case apc::audio::AudioStreamHealth::Silent: snapshot.Tray.AudioDelivery = AudioDeliveryState::Silent; break;
+            case apc::audio::AudioStreamHealth::Normal: break;
+        }
+    }
     if (auto presentation = m_presentation.lock()) {
         try {
             snapshot.AdaptiveResources = presentation->ResourceStatus();

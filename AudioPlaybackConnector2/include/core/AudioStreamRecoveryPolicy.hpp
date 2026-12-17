@@ -50,6 +50,16 @@ enum class AudioStreamEvent {
     ManualSkippedNoSession,
 };
 
+// What the tray shows for a watched device.
+enum class AudioStreamHealth {
+    Normal,
+    // A restart after detected silence or a manual request is muting the session, or the silence restarts of this
+    // streaming episode have not finished. The routine restart after each connection stays Normal.
+    Restarting,
+    // The source still streams, nothing was audible in this episode and every silence restart failed.
+    Silent,
+};
+
 // Owned by the caller; one instance per watched device.
 struct AudioStreamRecoveryState {
     using TimePoint = std::chrono::steady_clock::time_point;
@@ -100,6 +110,8 @@ public:
                                                   AudioStreamSample const& sample,
                                                   AudioStreamRecoveryState::TimePoint now,
                                                   bool manualRequest) noexcept;
+
+    [[nodiscard]] static AudioStreamHealth Health(AudioStreamRecoveryState const& state) noexcept;
 };
 
 } // namespace apc::audio

@@ -10,6 +10,7 @@
   "DeniedBySystem": "系統拒絕動作",
   "UnknownError": "未知錯誤",
   "AutoReconnectFailed": "自動重新連線失敗",
+  "ConnectedNoAudio": "已連線，但沒有聲音",
   "Settings_Language": "語言",
   "Settings_ConnectOnStartup": "啟動時連線",
   "Settings_ReconnectOnConnectionLoss": "連線中斷後重新連線",

@@ -488,9 +488,19 @@ void ApplicationHost::InitializeDeviceService() {
     m_log.Trace(L"[App] InitializeDeviceService()");
     m_deviceService =
         std::make_shared<apc::device::DeviceService>(apc::device::DeviceServiceDependencies{.Log = m_log});
-    m_audioStreamWatchdog =
-        std::make_shared<apc::audio::AudioStreamWatchdog>(apc::audio::AudioStreamWatchdogDependencies{.Log = m_log});
     auto weak = weak_from_this();
+    m_audioStreamWatchdog =
+        std::make_shared<apc::audio::AudioStreamWatchdog>(apc::audio::AudioStreamWatchdogDependencies{
+            .Log = m_log,
+            // Runs on a watchdog wake: it only queues a tray refresh on the UI thread.
+            .HealthChanged =
+                [weak, dispatcher = m_uiDispatcher] {
+                    if (!dispatcher) return;
+                    static_cast<void>(dispatcher->Run([weak] {
+                        if (auto self = weak.lock()) self->ScheduleDeviceVisualRefresh(c_visualRefreshRequested);
+                    }));
+                },
+        });
     auto weakSettings = std::weak_ptr<SettingsStore>(m_settingsStore);
     m_startupTaskCoordinator = std::make_shared<StartupTaskCoordinator>(
         [weakSettings](bool enabled) {

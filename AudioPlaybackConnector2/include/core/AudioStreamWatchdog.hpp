@@ -28,6 +28,9 @@ struct AudioStreamWatchdogDependencies {
     using Wake = std::function<void()>;
 
     util::LogSink Log;
+    // Called from a wake after Health() changed. It must only schedule work: never wait, never call back into
+    // the watchdog and never throw.
+    std::function<void()> HealthChanged;
     // Null members use the Windows defaults.
     std::unique_ptr<AudioStreamPlatform> Platform;
     std::function<std::unique_ptr<AudioStreamTimer>(Wake)> CreateTimer;
@@ -59,6 +62,9 @@ public:
 
     // Terminal Quiesce.
     void Stop() noexcept;
+
+    // Restarting before Silent before Normal across the watched devices, as of the last wake.
+    [[nodiscard]] AudioStreamHealth Health() const noexcept;
 
 private:
     struct State;

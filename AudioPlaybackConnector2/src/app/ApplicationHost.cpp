@@ -16,6 +16,7 @@
 #include <ui/XamlWindowInterop.hpp>
 #include <util/CrashHandler.hpp>
 #include <util/Logger.hpp>
+#include <util/RuntimeApartment.hpp>
 #include <util/Util.hpp>
 
 #include <utility>
@@ -33,6 +34,10 @@ constexpr int c_hiddenAnchorCoordinate = -32000;
 constexpr auto c_mainWindowLoadedTimeout = std::chrono::seconds{15};
 
 using OperationStatus = apc::app::AppActionStatus;
+
+long long ElapsedMs(std::chrono::steady_clock::duration duration) noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+}
 
 // Correlates the log records of one device without writing its Bluetooth address.
 std::wstring DeviceLogTag(std::wstring_view deviceId) {
@@ -129,6 +134,53 @@ void ConfigureHiddenMainWindowAnchor(util::LogSink const& log, HWND hwnd) noexce
 } // namespace
 
 /*------------------------------------------------------------------------------------------------------------*/
+/*//////// Power Suspend Work ////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
+// Runs the device part of a power suspend on the threadpool. Host owns it on the UI thread; destroying it waits
+// for its callback, and teardown destroys it before the device service shuts down.
+struct ApplicationHost::PowerSuspendWork {
+    std::weak_ptr<ApplicationHost> Host;
+    std::shared_ptr<UiDispatcher> Dispatcher;
+    std::shared_ptr<apc::device::DeviceService> Devices;
+    util::LogSink Log;
+    std::uint64_t Generation = 0;
+    std::chrono::steady_clock::time_point RequestedAt{};
+    std::atomic_bool Finished = false;
+    wil::unique_threadpool_work Work;
+
+    static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) noexcept {
+        auto& work = *static_cast<PowerSuspendWork*>(context);
+        auto const started = std::chrono::steady_clock::now();
+        std::vector<std::wstring> recoveryDeviceIds;
+        {
+            util::RuntimeApartment apartment;
+            if (!apartment.Ready()) {
+                work.Log.Write(L"[Power] warning: device suspend skipped, apartment unavailable");
+            } else if (work.Devices) {
+                try {
+                    recoveryDeviceIds = work.Devices->SuspendForPowerTransition();
+                } catch (...) {
+                    work.Log.UnknownException(L"[Power] device suspend failed");
+                }
+            }
+        }
+        auto const finished = std::chrono::steady_clock::now();
+        work.Log.Write(std::format(L"[Power] devices suspended in {} ms, {} ms after the request, {} to reconnect",
+                                   ElapsedMs(finished - started),
+                                   ElapsedMs(finished - work.RequestedAt),
+                                   recoveryDeviceIds.size()));
+        if (work.Dispatcher) {
+            static_cast<void>(
+                work.Dispatcher->Run([host = work.Host, generation = work.Generation, recoveryDeviceIds]() mutable {
+                    if (auto self = host.lock()) self->CompletePowerSuspend(generation, std::move(recoveryDeviceIds));
+                }));
+        }
+        work.Finished.store(true);
+    }
+};
+
+/*------------------------------------------------------------------------------------------------------------*/
 /*//////// Constructors / Destructor /////////////////////////////////////////////////////////////////////////*/
 /*------------------------------------------------------------------------------------------------------------*/
 
@@ -201,6 +253,9 @@ bool ApplicationHost::PerformTeardown(SettingsShutdownMode settingsShutdownMode)
         m_mainWindowLoadedToken = {};
     }
     m_powerTransitionCoordinator.Cancel();
+    // Waits for a running device suspend; its completion is dropped by the stopped dispatcher.
+    m_powerSuspendWork.reset();
+    m_powerSuspendInFlight = false;
     if (m_startupTaskCoordinator) {
         m_startupTaskCoordinator->Shutdown();
     }
@@ -617,22 +672,76 @@ void ApplicationHost::InitializeCommandLineControl() {
                                                        : L"[App] Command line control server retry scheduled");
 }
 
+/*------------------------------------------------------------------------------------------------------------*/
+/*//////// Power Transitions /////////////////////////////////////////////////////////////////////////////////*/
+/*------------------------------------------------------------------------------------------------------------*/
+
 void ApplicationHost::HandlePowerSuspend() {
+    // Windows leaves about two seconds after PBT_APMSUSPEND and reports a hang for a blocked UI thread, so nothing
+    // here waits: the watchdog, the settings writer and the device service finish on their own threads.
+    auto const requestedAt = std::chrono::steady_clock::now();
+    m_log.Write(L"[Power] suspend");
     if (m_audioStreamWatchdog) m_audioStreamWatchdog->Quiesce();
-    auto weak = weak_from_this();
-    m_powerTransitionCoordinator.HandleSuspend(
-        [weak]() {
-            if (auto self = weak.lock()) {
-                if (!self->m_settingsStore || self->m_settingsStore->FlushNow(3)) return;
-                self->m_log.Trace(L"[App] SettingsStore synchronous suspend flush failed after bounded attempts");
-            }
-        },
-        [service = m_deviceService]() {
-            return service ? service->SuspendForPowerTransition() : std::vector<std::wstring>{};
-        });
+    auto const generation = m_powerTransitionCoordinator.BeginSuspend([settings = m_settingsStore] {
+        if (settings) settings->RequestFlush();
+    });
+    if (generation) StartPowerSuspendWork(*generation, requestedAt);
+    m_log.Write(std::format(L"[Power] suspend handled on the UI thread in {} ms",
+                            ElapsedMs(std::chrono::steady_clock::now() - requestedAt)));
+}
+
+void ApplicationHost::StartPowerSuspendWork(std::uint64_t generation,
+                                            std::chrono::steady_clock::time_point requestedAt) {
+    if (m_powerSuspendWork && !m_powerSuspendWork->Finished.load()) {
+        // Destroying it would wait on this thread for a device service that has not answered since the last suspend.
+        m_log.Write(L"[Power] warning: the previous device suspend is still running; this one is skipped");
+        CompletePowerSuspend(generation, {});
+        return;
+    }
+    m_powerSuspendWork.reset();
+
+    auto work = std::make_unique<PowerSuspendWork>();
+    work->Host = weak_from_this();
+    work->Dispatcher = m_uiDispatcher;
+    work->Devices = m_deviceService;
+    work->Log = m_log;
+    work->Generation = generation;
+    work->RequestedAt = requestedAt;
+    work->Work.reset(CreateThreadpoolWork(&PowerSuspendWork::Run, work.get(), nullptr));
+    if (!work->Work) {
+        m_log.Write(L"[Power] warning: suspend work unavailable; suspending the devices on the UI thread");
+        CompletePowerSuspend(
+            generation, m_deviceService ? m_deviceService->SuspendForPowerTransition() : std::vector<std::wstring>{});
+        return;
+    }
+    m_powerSuspendInFlight = true;
+    SubmitThreadpoolWork(work->Work.get());
+    m_powerSuspendWork = std::move(work);
+}
+
+void ApplicationHost::CompletePowerSuspend(std::uint64_t generation, std::vector<std::wstring> recoveryDeviceIds) {
+    m_powerSuspendInFlight = false;
+    if (m_exiting.load()) return;
+    m_powerTransitionCoordinator.CompleteSuspend(generation, std::move(recoveryDeviceIds));
+    if (std::exchange(m_powerResumeDeferred, false)) HandlePowerResume();
 }
 
 void ApplicationHost::HandlePowerResume() {
+    if (m_powerSuspendInFlight) {
+        // Resuming before the device suspend ran would leave the devices suspended after it.
+        m_powerResumeDeferred = true;
+        m_log.Write(L"[Power] resume deferred until the device suspend has finished");
+        return;
+    }
+    auto const requestedAt = std::chrono::steady_clock::now();
+    m_log.Write(L"[Power] resume");
+    auto logDuration = wil::scope_exit([&]() noexcept {
+        try {
+            m_log.Write(std::format(L"[Power] resume handled on the UI thread in {} ms",
+                                    ElapsedMs(std::chrono::steady_clock::now() - requestedAt)));
+        } catch (...) {
+        }
+    });
     if (m_audioStreamWatchdog) m_audioStreamWatchdog->Resume();
     auto weak = weak_from_this();
     m_powerTransitionCoordinator.HandleResume(

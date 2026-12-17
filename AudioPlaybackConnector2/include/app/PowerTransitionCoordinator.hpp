@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,13 @@ public:
     /*------------------------------------------------------------------------------------------------------------*/
 
     void Cancel() noexcept;
+    // Starts a suspend cycle without waiting for the devices. Returns its generation, or nothing when the
+    // coordinator is exiting or already suspended. requestSettingsFlush must not wait.
+    [[nodiscard]] std::optional<std::uint64_t> BeginSuspend(std::function<void()> const& requestSettingsFlush) noexcept;
+    // Adopts the devices to reconnect after resume. A later suspend or cancellation fences a stale generation.
+    // Host calls HandleResume only after the completion of the matching suspend.
+    void CompleteSuspend(std::uint64_t generation, std::vector<std::wstring> activeDeviceIds) noexcept;
+    // BeginSuspend followed by CompleteSuspend with the targets suspendDevices returns on the caller's thread.
     void HandleSuspend(std::function<void()> const& flushSettings,
                        std::function<std::vector<std::wstring>()> const& suspendDevices) noexcept;
     void HandleResume(std::function<void()> const& resumeDevices, ResumeReconnectCallback reconnectAfterDelay) noexcept;

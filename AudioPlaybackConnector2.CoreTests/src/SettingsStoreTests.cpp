@@ -735,6 +735,22 @@ void TestManualDebounceAndIdleWait() {
     Check(store.Shutdown(SettingsShutdownMode::Flush), "shutdown must wake an indefinitely parked worker");
 }
 
+void TestRequestFlushWritesWithoutTheDebounceDelay() {
+    auto storage = std::make_shared<ControlledStorage>();
+    auto wakeup = std::make_shared<ManualSettingsWakeup>();
+    SettingsStore store({}, storage, wakeup);
+    store.RequestFlush();
+    Check(storage->Outputs().empty(), "a clean store must not write on request");
+    Check(store.SetLanguage(L"de").IsApplied(), "a committed mutation must start the debounce");
+    auto deadline = SettingsStoreWakeup::Clock::time_point{} + std::chrono::milliseconds{300};
+    Check(wakeup->WaitUntilParked(wakeup->Version(), deadline), "the worker must wait for the debounce deadline");
+    store.RequestFlush();
+    storage->WaitForCompletedWrites(1);
+    Check(storage->Outputs().size() == 1 && !store.Snapshot().IsDirty,
+          "a requested flush must be written by the worker without advancing the clock");
+    Check(store.Shutdown(SettingsShutdownMode::Flush), "shutdown must complete after a requested flush");
+}
+
 void TestNotificationBeforeWaitEntryIsRetained() {
     auto storage = std::make_shared<ControlledStorage>();
     auto wakeup = std::make_shared<ManualSettingsWakeup>();
@@ -1273,6 +1289,7 @@ int RunSettingsStoreTests() {
     TestMutationDuringBlockedWriteAndFinalFlush();
     TestDebouncedWorkerWaitsForSynchronousWriter();
     TestManualDebounceAndIdleWait();
+    TestRequestFlushWritesWithoutTheDebounceDelay();
     TestNotificationBeforeWaitEntryIsRetained();
     TestFrozenPersistenceClockCannotExtendShutdownBudget();
     TestWorkerPersistsDistinctCommittedRevisions();

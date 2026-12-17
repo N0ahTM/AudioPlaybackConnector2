@@ -55,8 +55,8 @@ public:
     // requests were admitted; it does not wait for the cycle.
     std::size_t RequestKick(std::vector<std::wstring> const& deviceIds);
 
-    // Drains the running wake, unmutes every session this watchdog muted and stops observing until Resume.
-    // The caller's thread must have an initialized apartment.
+    // Stops observing until Resume and returns without waiting or calling the platform: the running wake, or the
+    // one armed here, unmutes every session this watchdog muted. Safe on the UI thread during a power suspend.
     void Quiesce() noexcept;
     void Resume() noexcept;
 

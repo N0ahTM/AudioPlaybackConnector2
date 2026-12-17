@@ -656,22 +656,26 @@ std::vector<std::wstring> DeviceService::SuspendForPowerTransition() {
 void DeviceService::ResumeAfterPowerTransition() {
     auto const state = m_state;
     if (!state) return;
-    static_cast<void>(state->Post([state] {
-        if (state->IsShutdown) return;
-        auto const wasSuspended = state->IsSuspended;
-        state->IsSuspended = false;
-        if (state->IsRunning && state->Watcher) {
-            if (!wasSuspended) state->Watcher->Stop();
-            state->IsRunning = state->Watcher->Start();
-        }
-        if (wasSuspended) {
-            for (auto const& [id, session] : state->Sessions) {
-                (void)id;
-                session->ResumeIdleAfterPowerTransition();
+    // Runs inline when the device context is idle and is queued behind a running task otherwise: the caller is
+    // the UI thread handling a power broadcast and must not wait.
+    static_cast<void>(state->Post(
+        [state] {
+            if (state->IsShutdown) return;
+            auto const wasSuspended = state->IsSuspended;
+            state->IsSuspended = false;
+            if (state->IsRunning && state->Watcher) {
+                if (!wasSuspended) state->Watcher->Stop();
+                state->IsRunning = state->Watcher->Start();
             }
-        }
-        state->Publish(DeviceFactKind::SessionChanged);
-    }));
+            if (wasSuspended) {
+                for (auto const& [id, session] : state->Sessions) {
+                    (void)id;
+                    session->ResumeIdleAfterPowerTransition();
+                }
+            }
+            state->Publish(DeviceFactKind::SessionChanged);
+        },
+        false));
 }
 
 void DeviceService::ResumeSuspendedSessions(std::vector<std::wstring> deviceIds) {

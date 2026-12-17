@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Starting the app while it is already running no longer crashes the second process on exit. A start from the Start menu now opens the device picker of the running app; a startup task or notification start ends silently.
+- Going to sleep no longer blocks the app's UI thread. The audio watchdog, the settings write and the device suspend now finish in the background, a resume waits for an unfinished device suspend instead of overtaking it, and the log records each suspend and resume step with its duration.
 - The device picker no longer stays unavailable until restart after a double-click on the tray icon while it opens. A hide requested during opening waits for the picker to open, and a picker that neither opens nor closes within two seconds is recreated on the next click.
 
 ## [0.9.3] - 2026-11-29

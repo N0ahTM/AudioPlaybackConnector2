@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The log records when a device starts and stops streaming, how long after the start its first audio arrived and after which restart, and whether a stream ended without any audio. A silent stream can now be told apart from a paused source afterwards.
 - The tray icon pulses orange from the start of a stream until its first audio arrives, then shows the device as connected. A device that is connected but not playing never pulses. The caution icon "Connected, but no audio" now follows two failed restarts instead of three, about eight seconds after a silent stream started; the app checks a starting stream four times a second.
 - Restarting the audio of a silent device, automatically or with **Help > Restart audio**, now interrupts it for about a quarter of a second instead of more than a second. The app unmutes the device's audio session as soon as Windows has stopped its stream instead of after a fixed second, and the log records how long the session stayed muted.
 

@@ -47,7 +47,7 @@ To trigger the restart yourself, use **Help > Restart audio** in Settings or `ap
 
 The tray icon pulses orange from the start of a stream until its first audio arrives, including any restart in between, and then shows the device as connected. When a device still streams without audible audio after both restarts, about eight seconds after the stream started, the icon stays orange and its tooltip reads "Connected, but no audio" until audio arrives or the source stops streaming. A device that is connected but not playing never pulses, neither does a session you muted yourself, and the routine restart after each connection is only shown while a stream waits for audio.
 
-If the device stays silent, check that the source's playback position advances and that it uses this PC as its output, then check the Windows output device and volume. Each automatic or manual restart is recorded in the app log as `[AudioStreamWatchdog]`; copy the diagnostics from **Help** before changing anything else and include them in a report.
+If the device stays silent, check that the source's playback position advances and that it uses this PC as its output, then check the Windows output device and volume. Each automatic or manual restart is recorded in the app log as `[AudioStreamWatchdog]`, together with when each stream started and ended, whether it was audible and how long after its start the first audio arrived; copy the diagnostics from **Help** before changing anything else and include them in a report.
 
 ## Collect Bluetooth audio and sleep diagnostics
 

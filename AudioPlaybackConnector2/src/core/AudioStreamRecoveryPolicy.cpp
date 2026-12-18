@@ -8,9 +8,11 @@ namespace {
 
 using Policy = AudioStreamRecoveryPolicy;
 
+// Keeps the episode transitions that the same sample reported in decision.
 AudioStreamDecision BeginKick(AudioStreamRecoveryState& state,
                               AudioStreamRecoveryState::TimePoint now,
-                              AudioStreamKickReason reason) noexcept {
+                              AudioStreamKickReason reason,
+                              AudioStreamDecision decision) noexcept {
     state.Phase = AudioStreamPhase::KickMuted;
     state.PhaseSince = now;
     state.LastKickReason = reason;
@@ -23,9 +25,17 @@ AudioStreamDecision BeginKick(AudioStreamRecoveryState& state,
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
     }
-    return {.Action = AudioStreamAction::Mute,
-            .Event = AudioStreamEvent::KickStarted,
-            .NextWake = Policy::MuteProbeInterval};
+    decision.Action = AudioStreamAction::Mute;
+    decision.Event = AudioStreamEvent::KickStarted;
+    decision.NextWake = Policy::MuteProbeInterval;
+    return decision;
+}
+
+void EndEpisode(AudioStreamRecoveryState const& state,
+                AudioStreamRecoveryState::TimePoint now,
+                AudioStreamDecision& decision) noexcept {
+    decision.StreamEnded = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.StreamingSince);
+    decision.StreamEndedAudible = state.HeardAudioThisEpisode;
 }
 
 AudioStreamDecision Observe(AudioStreamRecoveryState& state,
@@ -35,6 +45,7 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
     AudioStreamDecision decision{.NextWake = Policy::SampleInterval};
 
     if (!sample.EndpointFound || !sample.SessionFound) {
+        if (state.WasStreaming) EndEpisode(state, now, decision);
         state.SessionSeenAt.reset();
         state.SilentSince.reset();
         state.WasStreaming = false;
@@ -52,6 +63,10 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
         state.SilentSince.reset();
+        state.StreamingSince = now;
+        decision.StreamStarted = true;
+    } else if (!isStreaming && state.WasStreaming) {
+        EndEpisode(state, now, decision);
     }
     state.WasStreaming = isStreaming;
     state.UserMuted = sample.SessionMuted;
@@ -66,6 +81,10 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
     }
 
     if (sample.Peak > Policy::SilencePeak) {
+        if (isStreaming && !state.HeardAudioThisEpisode) {
+            decision.AudioArrived = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.StreamingSince);
+            decision.RestartsBeforeAudio = state.SilenceKicks;
+        }
         state.SilentSince.reset();
         state.SilenceKicks = 0;
         state.ExhaustionReported = false;
@@ -76,15 +95,15 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
             decision.Event = AudioStreamEvent::Recovered;
             decision.SinceRestart = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.LastKickEndedAt);
         }
-        if (manualRequest) return BeginKick(state, now, AudioStreamKickReason::Manual);
+        if (manualRequest) return BeginKick(state, now, AudioStreamKickReason::Manual, decision);
         return decision;
     }
 
-    if (manualRequest) return BeginKick(state, now, AudioStreamKickReason::Manual);
+    if (manualRequest) return BeginKick(state, now, AudioStreamKickReason::Manual, decision);
 
     if (state.ConnectKickPending) {
         if (now - *state.SessionSeenAt >= Policy::SessionSettle) {
-            return BeginKick(state, now, AudioStreamKickReason::Connected);
+            return BeginKick(state, now, AudioStreamKickReason::Connected, decision);
         }
         return decision;
     }
@@ -112,7 +131,7 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         return decision;
     }
     if (now < state.NextSilenceKickAllowedAt) return decision;
-    return BeginKick(state, now, AudioStreamKickReason::Silence);
+    return BeginKick(state, now, AudioStreamKickReason::Silence, decision);
 }
 
 } // namespace

@@ -162,9 +162,38 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         }
     }
 
+    // Every streaming episode leaves its start, its first audio and its end in the log, so a silent stream can be
+    // told apart from a paused source afterwards.
+    void ReportAudioArrived(Entry const& entry, AudioStreamDecision const& decision) const {
+        auto const sinceStart = decision.AudioArrived->count();
+        if (decision.Event == AudioStreamEvent::Recovered) {
+            Log.Write(
+                std::format(L"[AudioStreamWatchdog] audio present {} ms after stream start, {} ms after restart {} "
+                            L"endpoint={}",
+                            sinceStart,
+                            decision.SinceRestart.count(),
+                            decision.RestartsBeforeAudio,
+                            entry.EndpointTag));
+        } else if (decision.RestartsBeforeAudio != 0) {
+            Log.Write(std::format(L"[AudioStreamWatchdog] audio present {} ms after stream start, after {} restarts "
+                                  L"endpoint={}",
+                                  sinceStart,
+                                  decision.RestartsBeforeAudio,
+                                  entry.EndpointTag));
+        } else {
+            Log.Write(std::format(L"[AudioStreamWatchdog] audio present {} ms after stream start endpoint={}",
+                                  sinceStart,
+                                  entry.EndpointTag));
+        }
+    }
+
     void Report(Entry const& entry, AudioStreamDecision const& decision) const noexcept {
         auto const event = decision.Event;
         try {
+            if (decision.StreamStarted) {
+                Log.Write(std::format(L"[AudioStreamWatchdog] stream started endpoint={}", entry.EndpointTag));
+            }
+            if (decision.AudioArrived) ReportAudioArrived(entry, decision);
             switch (event) {
                 case AudioStreamEvent::KickStarted:
                     Log.Write(std::format(L"[AudioStreamWatchdog] restarting capture endpoint={} reason={} attempt={}",
@@ -173,6 +202,8 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
                                           entry.Recovery.SilenceKicks));
                     break;
                 case AudioStreamEvent::Recovered:
+                    // The first audio of the episode carries the restart; ReportAudioArrived wrote it.
+                    if (decision.AudioArrived) break;
                     Log.Write(std::format(L"[AudioStreamWatchdog] audio present {} ms after restart endpoint={}",
                                           decision.SinceRestart.count(),
                                           entry.EndpointTag));
@@ -190,6 +221,12 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
                     Log.Write(L"[AudioStreamWatchdog] manual restart skipped, no audio session found");
                     break;
                 case AudioStreamEvent::None: break;
+            }
+            if (decision.StreamEnded) {
+                Log.Write(std::format(L"[AudioStreamWatchdog] stream ended after {} ms audible={} endpoint={}",
+                                      decision.StreamEnded->count(),
+                                      decision.StreamEndedAudible,
+                                      entry.EndpointTag));
             }
         } catch (...) {
         }

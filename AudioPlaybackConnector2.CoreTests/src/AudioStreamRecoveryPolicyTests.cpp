@@ -199,6 +199,41 @@ void TestDigitalSilenceExhaustsTheBudget() {
     Check(h.SilenceUntilKick(c_stalled).has_value(), "a new streaming episode must be allowed to kick again");
 }
 
+void TestEveryStreamIsTraced() {
+    Harness h;
+    auto const started = h.Step(c_playing);
+    Check(started.StreamStarted && started.AudioArrived == 0ms && started.RestartsBeforeAudio == 0,
+          "a stream that starts with audio must report its start and its audio at once");
+    auto const running = h.Step(c_playing);
+    Check(!running.StreamStarted && !running.AudioArrived && !running.StreamEnded,
+          "a running stream must not report a transition again");
+    auto const ended = h.Step(c_paused);
+    Check(ended.StreamEnded == 2 * AudioStreamRecoveryPolicy::SampleInterval && ended.StreamEndedAudible,
+          "a suspended stream must report its duration and that it was audible");
+
+    auto const silentStart = h.Now;
+    auto const silent = h.Step(c_stalled);
+    Check(silent.StreamStarted && !silent.AudioArrived, "a silent start must be reported without audio");
+    Check(h.SilenceUntilKick(c_stalled).has_value(), "the silent stream must be restarted");
+    h.FinishKick(c_stalled);
+    auto const at = h.Now;
+    auto const recovered = h.Step(c_playing);
+    Check(recovered.Event == AudioStreamEvent::Recovered && recovered.AudioArrived == at - silentStart &&
+              recovered.RestartsBeforeAudio == 1,
+          "audio after a restart must report the time since the stream started and the restart before it");
+    EndEpisode(h);
+
+    static_cast<void>(h.Step(c_stalled));
+    auto const unheard = h.Step(c_paused);
+    Check(unheard.StreamEnded.has_value() && !unheard.StreamEndedAudible,
+          "a stream that ends without audio must report that it stayed silent");
+
+    static_cast<void>(h.Step(c_stalled));
+    auto const lost = h.Step(c_noSession);
+    Check(lost.StreamEnded.has_value(), "a session that disappears while streaming must end its stream");
+    Check(!h.Step(c_noSession).StreamEnded, "a missing session must end its stream only once");
+}
+
 void TestOnlyAStreamWithoutAudioWaitsForIt() {
     using apc::audio::AudioStreamHealth;
     Harness h;
@@ -362,6 +397,7 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestHealthFollowsTheSilenceRecovery();
     TestAudibleAudioClearsTheSilentState();
     TestOnlyAStreamWithoutAudioWaitsForIt();
+    TestEveryStreamIsTraced();
     if (g_failures.load() == 0) std::cout << "AudioStreamRecoveryPolicy tests passed\n";
     return g_failures.load();
 }

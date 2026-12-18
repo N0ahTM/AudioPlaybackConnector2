@@ -73,6 +73,7 @@ struct AudioStreamRecoveryState {
     TimePoint PhaseSince{};
     TimePoint NextSilenceKickAllowedAt{};
     TimePoint LastKickEndedAt{};
+    TimePoint StreamingSince{};
     std::optional<TimePoint> SessionSeenAt;
     // First sample of the current silence in a streaming episode that has not delivered audio.
     std::optional<TimePoint> SilentSince;
@@ -93,6 +94,16 @@ struct AudioStreamDecision {
     std::chrono::milliseconds NextWake{};
     // For Recovered: time between the end of the restart and the first audible sample.
     std::chrono::milliseconds SinceRestart{};
+
+    // Streaming episode transitions observed by this sample, reported next to Event so that every stream can be
+    // traced in the log.
+    bool StreamStarted = false;
+    // Time from the start of the episode to its first audible sample, and the silence restarts before it.
+    std::optional<std::chrono::milliseconds> AudioArrived;
+    std::size_t RestartsBeforeAudio = 0;
+    // Duration of the episode that ended, by suspend or by the session disappearing, and whether it delivered audio.
+    std::optional<std::chrono::milliseconds> StreamEnded;
+    bool StreamEndedAudible = false;
 };
 
 class AudioStreamRecoveryPolicy {

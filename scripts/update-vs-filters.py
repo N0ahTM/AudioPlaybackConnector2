@@ -20,7 +20,7 @@ AREA_NAMES = {"app": "App", "control": "Control", "core": "Core", "services": "S
 TEST_GROUPS = {
     "Application": (
         "Adaptive", "App", "LatestStartup", "PowerTransition", "RatingPrompt",
-        "ResourcePressure", "SingleInstance", "StartupTask", "UiDispatcher", "UiRefresh",
+        "ResourcePressure", "SecondaryLaunch", "SingleInstance", "StartupTask", "UiDispatcher", "UiRefresh", "UiStall",
     ),
     "Control": ("CliParser", "Command", "Control", "ProtocolBoundary"),
     "Devices": ("AudioStream", "Device", "ReconnectPolicy", "TrayTooltip"),

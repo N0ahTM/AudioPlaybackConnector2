@@ -431,15 +431,15 @@ void TestHealthIsPublishedForSilenceRestarts() {
           "the routine connect kick must not publish a restart");
 
     f.SetSample(L"a", c_stalled);
-    bool sawRestarting = false;
+    bool sawAwaiting = false;
     for (int i = 0; i < 400 && f.Watchdog->Health() != AudioStreamHealth::Silent && f.World->Fire(); ++i) {
-        if (f.Watchdog->Health() == AudioStreamHealth::Restarting) sawRestarting = true;
+        if (f.Watchdog->Health() == AudioStreamHealth::AwaitingAudio) sawAwaiting = true;
     }
-    Check(sawRestarting, "a silence restart must be published as restarting");
+    Check(sawAwaiting, "a stream without audio must be published as waiting for audio through its restarts");
     Check(f.Watchdog->Health() == AudioStreamHealth::Silent, "a stream that stays silent must be published as silent");
     Check(!f.World->IsMuted(L"a"), "the silent state must leave the session unmuted");
     auto const published = changes.load();
-    Check(published == 2, "restarting and silent must each be published once");
+    Check(published == 2, "waiting for audio and silent must each be published once");
 
     f.SetSample(L"a", c_paused);
     f.World->Fire();

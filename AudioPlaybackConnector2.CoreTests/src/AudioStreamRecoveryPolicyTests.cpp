@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <optional>
 
 namespace {
 
@@ -47,6 +48,18 @@ struct Harness {
         }
         Check(action == AudioStreamAction::Unmute, "the mute hold must end with an unmute");
         Check(State.Phase == AudioStreamPhase::KickSettling, "unmuting must enter the settling phase");
+    }
+
+    // Steps a silent sample until the policy mutes. Returns the silence before the mute, empty if none came in time.
+    std::optional<std::chrono::milliseconds> SilenceUntilKick(AudioStreamSample const& sample) {
+        auto const start = Now;
+        while (Now - start <= 60s) {
+            auto const at = Now;
+            if (Step(sample).Action == AudioStreamAction::Mute) {
+                return std::chrono::duration_cast<std::chrono::milliseconds>(at - start);
+            }
+        }
+        return std::nullopt;
     }
 
     void SkipConnectKick() {
@@ -93,9 +106,9 @@ void TestUserMutedSessionIsNeverTouched() {
     auto const manual = h.Step(c_userMuted, true);
     Check(manual.Action == AudioStreamAction::None && manual.Event == AudioStreamEvent::ManualSkippedMuted,
           "a manual request must not unmute a user-muted session");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "after the user unmutes, detection starts from zero");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "two silent samples after the unmute are not a stall");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::Mute, "a stall after the user unmutes must be kicked");
+    auto const silence = h.SilenceUntilKick(c_stalled);
+    Check(silence && *silence >= AudioStreamRecoveryPolicy::SilenceBeforeKick,
+          "after the user unmutes, detection must start from zero and a lasting stall must be kicked");
     Check(h.State.LastKickReason == AudioStreamKickReason::Silence, "the kick must not be the cancelled connect kick");
 }
 
@@ -108,10 +121,11 @@ void TestStalledStreamIsKickedAndRecovers() {
     Harness h;
     h.SkipConnectKick();
     EndEpisode(h);
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "one silent sample is not a stall");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "two silent samples are not a stall");
-    auto const kick = h.Step(c_stalled);
-    Check(kick.Action == AudioStreamAction::Mute, "three silent streaming samples must start a kick");
+    auto const silence = h.SilenceUntilKick(c_stalled);
+    Check(silence && *silence >= AudioStreamRecoveryPolicy::SilenceBeforeKick &&
+              *silence <
+                  AudioStreamRecoveryPolicy::SilenceBeforeKick + AudioStreamRecoveryPolicy::AwaitingSampleInterval,
+          "a stream without audio must be kicked as soon as its silence lasted SilenceBeforeKick");
     Check(h.State.LastKickReason == AudioStreamKickReason::Silence, "the kick must be attributed to silence");
     h.FinishKick(c_stalled);
     auto const recovered = h.Step(c_playing);
@@ -130,18 +144,15 @@ void TestSilenceAfterAudioInTheSameEpisodeIsContent() {
     }
     // The source suspends after a pause and later starts a new episode that delivers nothing.
     EndEpisode(h);
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "one silent sample is not a stall");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::None, "two silent samples are not a stall");
-    Check(h.Step(c_stalled).Action == AudioStreamAction::Mute, "a new episode without any audio must be kicked");
+    Check(h.SilenceUntilKick(c_stalled).has_value(), "a new episode without any audio must be kicked");
 }
 
 void TestRecoveryIsNotReportedAcrossEpisodes() {
     Harness h;
     h.SkipConnectKick();
     EndEpisode(h);
-    for (int i = 0; i < 3; ++i)
-        (void)h.Step(c_stalled);
-    Check(h.State.Phase == AudioStreamPhase::KickMuted, "the stalled episode must have been kicked");
+    Check(h.SilenceUntilKick(c_stalled).has_value() && h.State.Phase == AudioStreamPhase::KickMuted,
+          "the stalled episode must have been kicked");
     h.FinishKick(c_stalled);
     Check(h.Step(c_paused).Event == AudioStreamEvent::None, "a source that suspends after a kick is not a recovery");
     for (int i = 0; i < 5; ++i)
@@ -157,19 +168,27 @@ void TestDigitalSilenceExhaustsTheBudget() {
     std::size_t kicks = 0;
     std::size_t exhausted = 0;
     AudioStreamRecoveryState::TimePoint lastKickAt{};
+    auto const started = h.Now;
     for (int i = 0; i < 400; ++i) {
         auto const before = h.Now;
         auto const decision = h.Step(c_stalled);
         if (decision.Action == AudioStreamAction::Mute) {
-            if (kicks == 1) Check(before - lastKickAt >= 3s, "the second kick must respect the first gap");
-            if (kicks == 2) Check(before - lastKickAt >= 10s, "the third kick must respect the second gap");
+            if (kicks == 1) {
+                Check(before - lastKickAt >= AudioStreamRecoveryPolicy::SilenceKickGaps[0],
+                      "the second kick must respect the gap after the first");
+            }
             lastKickAt = before;
             ++kicks;
         }
-        if (decision.Event == AudioStreamEvent::Exhausted) ++exhausted;
+        if (decision.Event == AudioStreamEvent::Exhausted) {
+            ++exhausted;
+            // The unknown session state keeps each mute for MuteHold here; on Windows it ends within milliseconds.
+            Check(before - started <= 8s + 2 * AudioStreamRecoveryPolicy::MuteHold,
+                  "a silent stream must be shown as silent about eight seconds after it started");
+        }
     }
-    Check(kicks == AudioStreamRecoveryPolicy::MaxSilenceKicks,
-          "a stream of digital silence must cost a bounded budget");
+    Check(kicks == AudioStreamRecoveryPolicy::MaxSilenceKicks && kicks == 2,
+          "a stream of digital silence must cost two restarts");
     Check(exhausted == 1, "exhaustion must be reported exactly once per episode");
     Check(h.State.Phase == AudioStreamPhase::Observing, "an exhausted device must keep being observed");
 
@@ -177,11 +196,48 @@ void TestDigitalSilenceExhaustsTheBudget() {
     for (int i = 0; i < 3; ++i) {
         Check(h.Step(c_paused).Action == AudioStreamAction::None, "a paused source must not be kicked");
     }
-    kicks = 0;
-    for (int i = 0; i < 10 && kicks == 0; ++i) {
-        if (h.Step(c_stalled).Action == AudioStreamAction::Mute) ++kicks;
+    Check(h.SilenceUntilKick(c_stalled).has_value(), "a new streaming episode must be allowed to kick again");
+}
+
+void TestOnlyAStreamWithoutAudioWaitsForIt() {
+    using apc::audio::AudioStreamHealth;
+    Harness h;
+    // Long enough for the session settle, the connect kick with its full MuteHold and the settle after it.
+    auto const idleUntil = h.Now + 5s;
+    while (h.Now < idleUntil) {
+        static_cast<void>(h.Step(c_paused));
+        Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+              "a device that is connected but not playing must never wait for audio, not even during the connect kick");
     }
-    Check(kicks == 1, "a new streaming episode must be allowed to kick again");
+    Check(!h.State.ConnectKickPending && h.State.Phase == AudioStreamPhase::Observing,
+          "the connect kick must be over before the stream starts");
+
+    auto const starting = h.Step(c_stalled);
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::AwaitingAudio &&
+              starting.NextWake == AudioStreamRecoveryPolicy::AwaitingSampleInterval,
+          "a starting stream without audio must wait for it and be sampled faster");
+    static_cast<void>(h.Step(c_playing));
+    Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+          "the first audio must end the wait at once");
+    for (int i = 0; i < 10; ++i) {
+        auto const decision = h.Step(c_stalled);
+        Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal &&
+                  decision.NextWake == AudioStreamRecoveryPolicy::SampleInterval,
+              "silence after audio in the same stream, such as the tail after a pause, must not wait");
+    }
+
+    EndEpisode(h);
+    for (int i = 0; i < 10; ++i) {
+        static_cast<void>(h.Step(c_userMuted));
+        Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+              "a stream the user muted must not wait for audio");
+    }
+    AudioStreamSample const unknown{.EndpointFound = true, .SessionFound = true};
+    for (int i = 0; i < 10; ++i) {
+        static_cast<void>(h.Step(unknown));
+        Check(AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal,
+              "an unreported jack state must not wait for audio");
+    }
 }
 
 void TestManualRequest() {
@@ -262,11 +318,11 @@ void TestHealthFollowsTheSilenceRecovery() {
         auto const decision = h.Step(c_stalled);
         auto const health = AudioStreamRecoveryPolicy::Health(h.State);
         exhausted = decision.Event == AudioStreamEvent::Exhausted;
-        if (health == AudioStreamHealth::Restarting) sawRestarting = true;
-        if (sawRestarting && !exhausted && health != AudioStreamHealth::Restarting) restartingUntilExhausted = false;
+        if (health == AudioStreamHealth::AwaitingAudio) sawRestarting = true;
+        if (!exhausted && health != AudioStreamHealth::AwaitingAudio) restartingUntilExhausted = false;
     }
-    Check(sawRestarting, "a silence restart must be shown as restarting");
-    Check(restartingUntilExhausted, "the gaps between silence restarts must stay restarting");
+    Check(sawRestarting, "a silent stream must be shown as waiting for audio");
+    Check(restartingUntilExhausted, "a silent stream must wait for audio from its start through every restart");
     Check(exhausted && AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Silent,
           "a stream that stayed silent after every restart must be shown as silent");
 
@@ -305,6 +361,7 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestUnknownStreamingStateIsNotAStall();
     TestHealthFollowsTheSilenceRecovery();
     TestAudibleAudioClearsTheSilentState();
+    TestOnlyAStreamWithoutAudioWaitsForIt();
     if (g_failures.load() == 0) std::cout << "AudioStreamRecoveryPolicy tests passed\n";
     return g_failures.load();
 }

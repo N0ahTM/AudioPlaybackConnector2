@@ -255,8 +255,8 @@ struct DefaultDeviceSnapshot {
 // Audio delivery of the connected devices as judged by the audio stream watchdog.
 enum class AudioDeliveryState {
     Normal,
-    // The watchdog restarts the capture path after detected silence.
-    Restarting,
+    // A device streams but has not delivered audio yet in this stream, or its capture path is being restarted.
+    AwaitingAudio,
     // A device streams but stayed silent after every restart.
     Silent,
 };

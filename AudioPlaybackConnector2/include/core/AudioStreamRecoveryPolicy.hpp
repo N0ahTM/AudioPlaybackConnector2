@@ -56,9 +56,10 @@ enum class AudioStreamEvent {
 // What the tray shows for a watched device.
 enum class AudioStreamHealth {
     Normal,
-    // A restart after detected silence or a manual request is muting the session, or the silence restarts of this
-    // streaming episode have not finished. The routine restart after each connection stays Normal.
-    Restarting,
+    // The source streams but this episode has not delivered audio yet: the stream is starting, a silence restart
+    // runs or the next one is due. A manual restart is shown the same way. A device that is connected but does not
+    // stream, a session the user muted and the routine restart after each connection on its own stay Normal.
+    AwaitingAudio,
     // The source still streams, nothing was audible in this episode and every silence restart failed.
     Silent,
 };
@@ -73,10 +74,12 @@ struct AudioStreamRecoveryState {
     TimePoint NextSilenceKickAllowedAt{};
     TimePoint LastKickEndedAt{};
     std::optional<TimePoint> SessionSeenAt;
-    std::size_t SilentSamples = 0;
+    // First sample of the current silence in a streaming episode that has not delivered audio.
+    std::optional<TimePoint> SilentSince;
     std::size_t SilenceKicks = 0;
     bool ConnectKickPending = true;
     bool WasStreaming = false;
+    bool UserMuted = false;
     // Audio arrived since the current streaming episode began. Later silence in the same episode is content
     // (a pause before the source suspends, a gap between tracks), not a stalled capture path.
     bool HeardAudioThisEpisode = false;
@@ -96,6 +99,8 @@ class AudioStreamRecoveryPolicy {
 public:
     static constexpr float SilencePeak = 0.00001F;
     static constexpr std::chrono::milliseconds SampleInterval{1000};
+    // While a streaming episode waits for its first audio, so that the tray confirms audio quickly.
+    static constexpr std::chrono::milliseconds AwaitingSampleInterval{250};
     static constexpr std::chrono::milliseconds SessionSettle{1000};
     // Muting the session makes the audio service stop its stream, which pauses the capture pin; unmuting starts it
     // again. The stop was measured 1 to 14 ms after the mute and audio back about 175 ms after the unmute, so the
@@ -104,10 +109,13 @@ public:
     static constexpr std::chrono::milliseconds MuteProbeInterval{20};
     static constexpr std::chrono::milliseconds MuteHold{1000};
     static constexpr std::chrono::milliseconds UnmuteSettle{500};
-    static constexpr std::size_t SilentSamplesBeforeKick = 3;
-    static constexpr std::size_t MaxSilenceKicks = 3;
+    // Silence measured from the first silent sample of a streaming episode without audio. A source starting with a
+    // short silence is not restarted, and a stream that stays silent is shown as silent after both restarts, about
+    // eight seconds after it started.
+    static constexpr std::chrono::milliseconds SilenceBeforeKick{2000};
+    static constexpr std::size_t MaxSilenceKicks = 2;
     static constexpr std::array<std::chrono::milliseconds, MaxSilenceKicks - 1> SilenceKickGaps{
-        std::chrono::milliseconds{3000}, std::chrono::milliseconds{10000}};
+        std::chrono::milliseconds{3000}};
 
     AudioStreamRecoveryPolicy() = delete;
 

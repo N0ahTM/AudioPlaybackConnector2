@@ -63,7 +63,7 @@ public:
     // Terminal Quiesce.
     void Stop() noexcept;
 
-    // Restarting before Silent before Normal across the watched devices, as of the last wake.
+    // AwaitingAudio before Silent before Normal across the watched devices, as of the last wake.
     [[nodiscard]] AudioStreamHealth Health() const noexcept;
 
 private:

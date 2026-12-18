@@ -452,15 +452,16 @@ bool TrayController::RefreshVisualState(bool forceErrorWhenIdle) {
         m_transientTrayErrorTooltip.clear();
     }
     const bool showTransientError = !hasConnections && !hasBusyOperations && now < m_trayErrorUntil;
-    // A restart after detected silence pulses like a connection attempt; silence after every restart is a steady
-    // caution icon. Routine silence (paused playback) never reaches here: the watchdog only judges streaming audio.
+    // A stream that has not delivered audio yet, including its restarts, pulses like a connection attempt; silence
+    // after every restart is a steady caution icon. A connected device that is not playing never reaches here: the
+    // watchdog only waits for audio while the source streams.
     const auto audioDelivery = presentation.AudioDelivery;
-    const bool audioRestarting = hasConnections && audioDelivery == apc::app::AudioDeliveryState::Restarting;
+    const bool audioAwaited = hasConnections && audioDelivery == apc::app::AudioDeliveryState::AwaitingAudio;
     const bool audioSilent = hasConnections && audioDelivery == apc::app::AudioDeliveryState::Silent;
 
     TrayIconState desiredState = TrayIconState::Idle;
     bool timersReady = true;
-    if (hasBusyOperations || audioRestarting) {
+    if (hasBusyOperations || audioAwaited) {
         desiredState = TrayIconState::Connecting;
         if (!m_connectingAnimationTimerActive) {
             if (SetTimer(m_hwnd, c_timerAnimation, 75, nullptr)) {

@@ -14,7 +14,7 @@ AudioStreamDecision BeginKick(AudioStreamRecoveryState& state,
     state.Phase = AudioStreamPhase::KickMuted;
     state.PhaseSince = now;
     state.LastKickReason = reason;
-    state.SilentSamples = 0;
+    state.SilentSince.reset();
     state.ConnectKickPending = false;
     if (reason == AudioStreamKickReason::Silence) {
         ++state.SilenceKicks;
@@ -36,8 +36,9 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
 
     if (!sample.EndpointFound || !sample.SessionFound) {
         state.SessionSeenAt.reset();
-        state.SilentSamples = 0;
+        state.SilentSince.reset();
         state.WasStreaming = false;
+        state.UserMuted = false;
         if (manualRequest) decision.Event = AudioStreamEvent::ManualSkippedNoSession;
         return decision;
     }
@@ -50,12 +51,14 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         state.SilenceKicks = 0;
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
+        state.SilentSince.reset();
     }
     state.WasStreaming = isStreaming;
+    state.UserMuted = sample.SessionMuted;
 
     if (sample.SessionMuted) {
         // Muted by the user: never touched, and the connect kick is not owed afterwards.
-        state.SilentSamples = 0;
+        state.SilentSince.reset();
         state.ConnectKickPending = false;
         state.AwaitingRecovery = false;
         if (manualRequest) decision.Event = AudioStreamEvent::ManualSkippedMuted;
@@ -63,7 +66,7 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
     }
 
     if (sample.Peak > Policy::SilencePeak) {
-        state.SilentSamples = 0;
+        state.SilentSince.reset();
         state.SilenceKicks = 0;
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
@@ -88,28 +91,27 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
 
     if (!isStreaming) {
         // The episode ended without audio; a later one is judged on its own.
-        state.SilentSamples = 0;
+        state.SilentSince.reset();
         state.AwaitingRecovery = false;
         return decision;
     }
     if (state.HeardAudioThisEpisode) {
         // The capture path worked in this episode, so this silence comes from the source.
-        state.SilentSamples = 0;
+        state.SilentSince.reset();
         return decision;
     }
 
-    ++state.SilentSamples;
-    if (state.SilentSamples < Policy::SilentSamplesBeforeKick) return decision;
+    // The episode still waits for its first audio: sample faster so that audio is confirmed quickly.
+    if (!state.SilentSince) state.SilentSince = now;
+    if (!state.ExhaustionReported) decision.NextWake = Policy::AwaitingSampleInterval;
+    if (now - *state.SilentSince < Policy::SilenceBeforeKick) return decision;
     if (state.SilenceKicks >= Policy::MaxSilenceKicks) {
-        state.SilentSamples = Policy::SilentSamplesBeforeKick;
         state.AwaitingRecovery = false;
         if (!std::exchange(state.ExhaustionReported, true)) decision.Event = AudioStreamEvent::Exhausted;
+        decision.NextWake = Policy::SampleInterval;
         return decision;
     }
-    if (now < state.NextSilenceKickAllowedAt) {
-        state.SilentSamples = Policy::SilentSamplesBeforeKick;
-        return decision;
-    }
+    if (now < state.NextSilenceKickAllowedAt) return decision;
     return BeginKick(state, now, AudioStreamKickReason::Silence);
 }
 
@@ -136,7 +138,7 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
             if (elapsed < UnmuteSettle) return {.NextWake = UnmuteSettle - elapsed};
             state.Phase = AudioStreamPhase::Observing;
             state.PhaseSince = now;
-            state.SilentSamples = 0;
+            state.SilentSince.reset();
             if (state.LastKickReason == AudioStreamKickReason::Silence) {
                 state.AwaitingRecovery = true;
                 if (state.SilenceKicks < MaxSilenceKicks) {
@@ -151,14 +153,16 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
 }
 
 AudioStreamHealth AudioStreamRecoveryPolicy::Health(AudioStreamRecoveryState const& state) noexcept {
+    // Only a streaming episode without audio so far waits. WasStreaming ends both states when the source suspends or
+    // the session disappears, so a device that is connected but not playing never waits.
+    auto const awaiting = state.WasStreaming && !state.HeardAudioThisEpisode && !state.UserMuted;
     if (state.Phase != AudioStreamPhase::Observing) {
-        return state.LastKickReason == AudioStreamKickReason::Connected ? AudioStreamHealth::Normal
-                                                                        : AudioStreamHealth::Restarting;
+        // The routine restart after connecting is not shown on its own, only while a stream waits for audio.
+        return awaiting || state.LastKickReason != AudioStreamKickReason::Connected ? AudioStreamHealth::AwaitingAudio
+                                                                                    : AudioStreamHealth::Normal;
     }
-    // WasStreaming ends both states when the source suspends or the session disappears.
-    if (!state.WasStreaming) return AudioStreamHealth::Normal;
-    if (state.AwaitingRecovery) return AudioStreamHealth::Restarting;
-    return state.ExhaustionReported ? AudioStreamHealth::Silent : AudioStreamHealth::Normal;
+    if (!awaiting) return AudioStreamHealth::Normal;
+    return state.ExhaustionReported ? AudioStreamHealth::Silent : AudioStreamHealth::AwaitingAudio;
 }
 
 } // namespace apc::audio

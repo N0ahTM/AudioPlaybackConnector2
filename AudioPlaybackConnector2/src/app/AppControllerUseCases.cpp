@@ -981,8 +981,8 @@ AppSnapshot AppController::BuildSnapshot(std::vector<DeviceRecord> devices,
     }
     if (m_audioStreams && !snapshot.Tray.ConnectedDevices.empty()) {
         switch (m_audioStreams->Health()) {
-            case apc::audio::AudioStreamHealth::Restarting:
-                snapshot.Tray.AudioDelivery = AudioDeliveryState::Restarting;
+            case apc::audio::AudioStreamHealth::AwaitingAudio:
+                snapshot.Tray.AudioDelivery = AudioDeliveryState::AwaitingAudio;
                 break;
             case apc::audio::AudioStreamHealth::Silent: snapshot.Tray.AudioDelivery = AudioDeliveryState::Silent; break;
             case apc::audio::AudioStreamHealth::Normal: break;

@@ -83,7 +83,7 @@ std::unique_ptr<AudioStreamTimer> CreateNativeTimer(AudioStreamWatchdogDependenc
 
 [[nodiscard]] int Severity(AudioStreamHealth health) noexcept {
     switch (health) {
-        case AudioStreamHealth::Restarting: return 2;
+        case AudioStreamHealth::AwaitingAudio: return 2;
         case AudioStreamHealth::Silent: return 1;
         case AudioStreamHealth::Normal: break;
     }

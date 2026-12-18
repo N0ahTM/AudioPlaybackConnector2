@@ -33,10 +33,19 @@ struct Harness {
         return decision;
     }
 
-    // Drives one complete mute/unmute cycle that the previous step started.
+    // Drives one complete mute/unmute cycle that the previous step started. A sample without a session state keeps
+    // the mute until MuteHold.
     void FinishKick(AudioStreamSample const& sample) {
-        auto const unmute = Step(sample);
-        Check(unmute.Action == AudioStreamAction::Unmute, "the mute hold must end with an unmute");
+        auto const mutedAt = Now - AudioStreamRecoveryPolicy::MuteProbeInterval;
+        auto action = AudioStreamAction::None;
+        for (int i = 0; i < 100 && action == AudioStreamAction::None; ++i) {
+            auto const at = Now;
+            action = Step(sample).Action;
+            if (action == AudioStreamAction::Unmute) {
+                Check(at - mutedAt <= AudioStreamRecoveryPolicy::MuteHold, "the mute must never outlast MuteHold");
+            }
+        }
+        Check(action == AudioStreamAction::Unmute, "the mute hold must end with an unmute");
         Check(State.Phase == AudioStreamPhase::KickSettling, "unmuting must enter the settling phase");
     }
 
@@ -57,7 +66,8 @@ void TestConnectKickWaitsForTheSession() {
     Check(kick.Action == AudioStreamAction::Mute && kick.Event == AudioStreamEvent::KickStarted,
           "a settled silent session must get the connect kick even while the source is paused");
     Check(h.State.LastKickReason == AudioStreamKickReason::Connected, "the first kick must be the connect kick");
-    Check(kick.NextWake == AudioStreamRecoveryPolicy::MuteHold, "the mute must be held for the configured time");
+    Check(kick.NextWake == AudioStreamRecoveryPolicy::MuteProbeInterval,
+          "the muted session must be probed for its stopped stream");
     h.FinishKick(c_paused);
     Check(h.Step(c_paused).Action == AudioStreamAction::None, "a paused source must not be kicked again");
     for (int i = 0; i < 20; ++i) {
@@ -192,9 +202,38 @@ void TestLostSessionEndsTheMuteHoldImmediately() {
     Harness h;
     h.SkipConnectKick();
     Check(h.Step(c_playing, true).Action == AudioStreamAction::Mute, "the manual kick must start");
-    h.Now -= AudioStreamRecoveryPolicy::MuteHold - 100ms;
     auto const decision = h.Step(c_noSession);
     Check(decision.Action == AudioStreamAction::Unmute, "a vanished session must release the mute hold at once");
+}
+
+void TestMuteEndsOnceTheSessionStops() {
+    AudioStreamSample rendering = c_playing;
+    rendering.SessionActive = true;
+    AudioStreamSample stopped = c_playing;
+    stopped.SessionActive = false;
+
+    Harness h;
+    h.SkipConnectKick();
+    auto const kick = h.Step(rendering, true);
+    Check(kick.Action == AudioStreamAction::Mute && kick.NextWake == AudioStreamRecoveryPolicy::MuteProbeInterval,
+          "a kick must probe the muted session after a short interval");
+    auto const holding = h.Step(rendering);
+    Check(holding.Action == AudioStreamAction::None && holding.NextWake == AudioStreamRecoveryPolicy::MuteProbeInterval,
+          "a session that still renders must keep the mute and be probed again");
+    Check(h.Step(stopped).Action == AudioStreamAction::Unmute,
+          "the unmute must follow as soon as the session reports its stream stopped");
+
+    Harness bounded;
+    bounded.SkipConnectKick();
+    Check(bounded.Step(rendering, true).Action == AudioStreamAction::Mute, "the manual kick must start");
+    auto const mutedAt = bounded.Now - AudioStreamRecoveryPolicy::MuteProbeInterval;
+    auto unmutedAt = mutedAt;
+    for (int i = 0; i < 100 && unmutedAt == mutedAt; ++i) {
+        auto const at = bounded.Now;
+        if (bounded.Step(rendering).Action == AudioStreamAction::Unmute) unmutedAt = at;
+    }
+    Check(unmutedAt - mutedAt == AudioStreamRecoveryPolicy::MuteHold,
+          "a session that never stops must be unmuted after MuteHold");
 }
 
 void TestUnknownStreamingStateIsNotAStall() {
@@ -262,6 +301,7 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestDigitalSilenceExhaustsTheBudget();
     TestManualRequest();
     TestLostSessionEndsTheMuteHoldImmediately();
+    TestMuteEndsOnceTheSessionStops();
     TestUnknownStreamingStateIsNotAStall();
     TestHealthFollowsTheSilenceRecovery();
     TestAudibleAudioClearsTheSilentState();

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <format>
 #include <mutex>
@@ -109,6 +110,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         std::wstring EndpointTag;
         AudioStreamRecoveryState Recovery;
         bool OwnsMute = false;
+        std::chrono::steady_clock::time_point MutedAt{};
     };
 
     util::LogSink Log;
@@ -150,8 +152,14 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
             restored = Platform->SetSessionMute(entry.Id, false);
         } catch (...) {
         }
-        Log.Write(
-            std::format(L"[AudioStreamWatchdog] session unmuted endpoint={} restored={}", entry.EndpointTag, restored));
+        try {
+            auto const held = std::chrono::duration_cast<std::chrono::milliseconds>(Now() - entry.MutedAt);
+            Log.Write(std::format(L"[AudioStreamWatchdog] session unmuted after {} ms endpoint={} restored={}",
+                                  held.count(),
+                                  entry.EndpointTag,
+                                  restored));
+        } catch (...) {
+        }
     }
 
     void Report(Entry const& entry, AudioStreamDecision const& decision) const noexcept {
@@ -196,10 +204,12 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         }
         if (!observation.EndpointTag.empty()) entry.EndpointTag = std::move(observation.EndpointTag);
 
-        auto decision = AudioStreamRecoveryPolicy::Step(entry.Recovery, observation.Sample, Now(), manualRequest);
+        auto const now = Now();
+        auto decision = AudioStreamRecoveryPolicy::Step(entry.Recovery, observation.Sample, now, manualRequest);
         if (decision.Action == AudioStreamAction::Mute) {
             // Ownership is recorded before the call so that every exit path restores the session.
             entry.OwnsMute = true;
+            entry.MutedAt = now;
             auto muted = false;
             try {
                 muted = Platform->SetSessionMute(entry.Id, true);

@@ -1,5 +1,6 @@
 #include <core/AudioStreamRecoveryPolicy.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace apc::audio {
@@ -22,7 +23,9 @@ AudioStreamDecision BeginKick(AudioStreamRecoveryState& state,
         state.ExhaustionReported = false;
         state.NextSilenceKickAllowedAt = {};
     }
-    return {.Action = AudioStreamAction::Mute, .Event = AudioStreamEvent::KickStarted, .NextWake = Policy::MuteHold};
+    return {.Action = AudioStreamAction::Mute,
+            .Event = AudioStreamEvent::KickStarted,
+            .NextWake = Policy::MuteProbeInterval};
 }
 
 AudioStreamDecision Observe(AudioStreamRecoveryState& state,
@@ -119,8 +122,9 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
     switch (state.Phase) {
         case AudioStreamPhase::KickMuted: {
             auto const elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.PhaseSince);
-            if (elapsed < MuteHold && sample.EndpointFound && sample.SessionFound) {
-                return {.NextWake = MuteHold - elapsed};
+            auto const stopped = sample.SessionActive.has_value() && !*sample.SessionActive;
+            if (elapsed < MuteHold && sample.EndpointFound && sample.SessionFound && !stopped) {
+                return {.NextWake = std::min(MuteProbeInterval, MuteHold - elapsed)};
             }
             state.Phase = AudioStreamPhase::KickSettling;
             state.PhaseSince = now;

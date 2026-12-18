@@ -43,6 +43,8 @@ struct FakeWorld {
     std::size_t Observations = 0;
     bool ThrowOnObserve = false;
     bool FailMute = false;
+    // Like the audio service, stop a session's stream while it is muted. Without it the state stays unknown.
+    bool StopsMutedSessions = true;
     // Owned by the world so that no address of a test local outlives its scope.
     std::shared_ptr<std::binary_semaphore> EnteredObserve;
     std::shared_ptr<std::binary_semaphore> ReleaseObserve;
@@ -97,6 +99,9 @@ public:
             observation.Sample = m_world->Samples[deviceId];
             if (observation.Sample.SessionFound) {
                 observation.Sample.SessionMuted = observation.Sample.SessionMuted || m_world->Muted[deviceId];
+                if (m_world->StopsMutedSessions && !observation.Sample.SessionActive) {
+                    observation.Sample.SessionActive = !observation.Sample.SessionMuted;
+                }
             }
             observation.EndpointTag = L"{tag}";
             entered = m_world->EnteredObserve;
@@ -194,6 +199,48 @@ void TestConnectKickMutesAndUnmutesOnce() {
     f.World->FireUntilIdle(8);
     Check(!f.World->IsMuted(L"a"), "the session must be unmuted again");
     Check(f.World->MuteCallCount() == 2, "a paused source must get exactly one mute and one unmute");
+}
+
+// Records the clock of every mute call, so a test can measure how long the session stayed muted.
+std::chrono::milliseconds MutedFor(FakeWorld& world, std::function<void()> const& drive) {
+    auto const before = world.MuteCallCount();
+    std::optional<std::chrono::steady_clock::time_point> mutedAt;
+    std::optional<std::chrono::steady_clock::time_point> unmutedAt;
+    for (int i = 0; i < 128 && !unmutedAt; ++i) {
+        drive();
+        std::scoped_lock lock(world.Mutex);
+        for (auto index = before; index < world.MuteCalls.size(); ++index) {
+            if (world.MuteCalls[index].second && !mutedAt) mutedAt = world.Now;
+            if (!world.MuteCalls[index].second && mutedAt && !unmutedAt) unmutedAt = world.Now;
+        }
+    }
+    Check(mutedAt && unmutedAt, "the session must have been muted and unmuted");
+    return mutedAt && unmutedAt ? std::chrono::duration_cast<std::chrono::milliseconds>(*unmutedAt - *mutedAt) : 0ms;
+}
+
+void TestUnmuteFollowsTheStoppedSession() {
+    Fixture f;
+    f.SetSample(L"a", c_playing);
+    f.Watchdog->Reconcile({L"a"});
+    f.World->Fire();
+    Check(f.Watchdog->RequestKick({L"a"}) == 1, "the watched device must admit a manual request");
+    auto const held = MutedFor(*f.World, [&] { f.World->Fire(); });
+    Check(held == AudioStreamRecoveryPolicy::MuteProbeInterval,
+          "the unmute must follow the first observation of the stopped session");
+}
+
+void TestMuteHoldBoundsASessionThatNeverStops() {
+    Fixture f;
+    {
+        std::scoped_lock lock(f.World->Mutex);
+        f.World->StopsMutedSessions = false;
+    }
+    f.SetSample(L"a", c_playing);
+    f.Watchdog->Reconcile({L"a"});
+    f.World->Fire();
+    Check(f.Watchdog->RequestKick({L"a"}) == 1, "the watched device must admit a manual request");
+    auto const held = MutedFor(*f.World, [&] { f.World->Fire(); });
+    Check(held == AudioStreamRecoveryPolicy::MuteHold, "an unknown session state must keep the bounded mute hold");
 }
 
 void TestStopDuringTheMuteHoldRestoresTheSession() {
@@ -405,6 +452,8 @@ void TestHealthIsPublishedForSilenceRestarts() {
 int RunAudioStreamWatchdogTests() {
     TestReconcileIsIdempotentAndNeverCallsThePlatform();
     TestConnectKickMutesAndUnmutesOnce();
+    TestUnmuteFollowsTheStoppedSession();
+    TestMuteHoldBoundsASessionThatNeverStops();
     TestStopDuringTheMuteHoldRestoresTheSession();
     TestQuiesceRestoresAndResumeObservesAgain();
     TestDeviceLeavingDuringTheMuteHoldIsRestored();

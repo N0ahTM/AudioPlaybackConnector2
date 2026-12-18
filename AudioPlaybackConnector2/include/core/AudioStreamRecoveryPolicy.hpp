@@ -16,6 +16,9 @@ struct AudioStreamSample {
     bool EndpointFound = false;
     bool SessionFound = false;
     bool SessionMuted = false;
+    // True while the audio service renders the session, false once it has stopped the session's stream, empty when
+    // the state could not be read.
+    std::optional<bool> SessionActive;
     // Jack state of the endpoint: true while the source streams, false while it is suspended,
     // empty when the driver does not report it.
     std::optional<bool> IsStreaming;
@@ -94,9 +97,13 @@ public:
     static constexpr float SilencePeak = 0.00001F;
     static constexpr std::chrono::milliseconds SampleInterval{1000};
     static constexpr std::chrono::milliseconds SessionSettle{1000};
-    // The capture pin was measured to reach PAUSE 721 ms after the session was muted.
+    // Muting the session makes the audio service stop its stream, which pauses the capture pin; unmuting starts it
+    // again. The stop was measured 1 to 14 ms after the mute and audio back about 175 ms after the unmute, so the
+    // mute ends as soon as the session reports its stream stopped. MuteHold bounds it when the state is unreadable
+    // or the stop never comes.
+    static constexpr std::chrono::milliseconds MuteProbeInterval{20};
     static constexpr std::chrono::milliseconds MuteHold{1000};
-    static constexpr std::chrono::milliseconds UnmuteSettle{1500};
+    static constexpr std::chrono::milliseconds UnmuteSettle{500};
     static constexpr std::size_t SilentSamplesBeforeKick = 3;
     static constexpr std::size_t MaxSilenceKicks = 3;
     static constexpr std::array<std::chrono::milliseconds, MaxSilenceKicks - 1> SilenceKickGaps{

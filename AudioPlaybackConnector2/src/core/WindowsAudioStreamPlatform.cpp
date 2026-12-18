@@ -107,6 +107,10 @@ public:
             if (SUCCEEDED(session.Control.query_to(&volume)) && volume && SUCCEEDED(volume->GetMute(&muted))) {
                 observation.Sample.SessionFound = true;
                 observation.Sample.SessionMuted = muted != FALSE;
+                AudioSessionState sessionState = AudioSessionStateInactive;
+                if (SUCCEEDED(session.Control->GetState(&sessionState))) {
+                    observation.Sample.SessionActive = sessionState == AudioSessionStateActive;
+                }
             }
         }
         return observation;

@@ -41,7 +41,8 @@ int RunAudioStreamHardwareProbe(std::string_view deviceIdText) {
         auto const& value = observation.Sample;
         found = found || value.EndpointFound;
         std::wcout << L"endpoint=" << value.EndpointFound << L" session=" << value.SessionFound << L" muted="
-                   << value.SessionMuted << L" streaming="
+                   << value.SessionMuted << L" active="
+                   << (value.SessionActive ? (*value.SessionActive ? L"1" : L"0") : L"unknown") << L" streaming="
                    << (value.IsStreaming ? (*value.IsStreaming ? L"1" : L"0") : L"unknown") << L" peak=" << value.Peak
                    << L" tag=" << observation.EndpointTag << L'\n';
         std::this_thread::sleep_for(std::chrono::milliseconds(500));

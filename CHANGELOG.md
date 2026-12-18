@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Restarting the audio of a silent device, automatically or with **Help > Restart audio**, now interrupts it for about a quarter of a second instead of more than a second. The app unmutes the device's audio session as soon as Windows has stopped its stream instead of after a fixed second, and the log records how long the session stayed muted.
+
 ### Fixed
 - `apc2ctl refresh-audio` works again. Since 0.9.3 the command line and the app rejected it as an invalid request before it reached the app.
 

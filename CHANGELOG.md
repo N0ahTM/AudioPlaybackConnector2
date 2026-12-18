@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `apc2ctl refresh-audio` works again. Since 0.9.3 the command line and the app rejected it as an invalid request before it reached the app.
+
 ## [0.9.4] - 2026-12-18
 
 ### Added

@@ -136,9 +136,28 @@ inline bool IsPayloadByteCountValid(std::uint32_t byteCount) noexcept {
     return byteCount <= c_maxPayloadBytes && byteCount % sizeof(wchar_t) == 0;
 }
 
+// Lists every command instead of a range: a range silently dropped commands appended after its upper bound and
+// admitted the retired values.
 inline bool IsKnownCommand(std::uint32_t value) noexcept {
-    return value >= static_cast<std::uint32_t>(CommandType::List) &&
-           value <= static_cast<std::uint32_t>(CommandType::AliasList);
+    switch (static_cast<CommandType>(value)) {
+        case CommandType::List:
+        case CommandType::Status:
+        case CommandType::Connect:
+        case CommandType::Disconnect:
+        case CommandType::ToggleLast:
+        case CommandType::DisconnectAll:
+        case CommandType::Show:
+        case CommandType::Settings:
+        case CommandType::DefaultShow:
+        case CommandType::DefaultSet:
+        case CommandType::DefaultClear:
+        case CommandType::AliasSet:
+        case CommandType::AliasClear:
+        case CommandType::AliasList:
+        case CommandType::RefreshAudio: return true;
+        case CommandType::Unknown: break;
+    }
+    return false;
 }
 
 inline bool IsKnownTarget(std::uint32_t value) noexcept {

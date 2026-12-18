@@ -6,6 +6,7 @@
 #include <wil/resource.h>
 
 #include <atomic>
+#include <cstdint>
 #include <string_view>
 #include <thread>
 
@@ -144,6 +145,34 @@ void TestCommandProtocolStrictValidation() {
     Check(!apc::control::IsRequestValid(request), "show payloads must be rejected");
 }
 
+void TestCommandProtocolAcceptsEveryCommand() {
+    using apc::control::CommandType;
+    for (std::uint32_t value = 0; value <= 32; ++value) {
+        bool const retired = value == 5 || value == 8;
+        bool const expected = value >= static_cast<std::uint32_t>(CommandType::List) &&
+                              value <= static_cast<std::uint32_t>(CommandType::RefreshAudio) && !retired;
+        Check(apc::control::IsKnownCommand(value) == expected,
+              "every current command and no retired or unknown value must be known");
+    }
+
+    apc::control::Request request;
+    request.Command = CommandType::RefreshAudio;
+    request.CorrelationId = {5, 6};
+    Check(apc::control::IsRequestValid(request), "refresh-audio without a target must be valid");
+    request.Target = apc::control::TargetKind::Last;
+    Check(apc::control::IsRequestValid(request), "refresh-audio for the last device must be valid");
+    request.Target = apc::control::TargetKind::Name;
+    request.Payload = L"Phone";
+    Check(apc::control::IsRequestValid(request), "refresh-audio for a named device must be valid");
+
+    apc::control::RequestHeader header;
+    header.CorrelationLow = 1;
+    header.Command = static_cast<std::uint32_t>(CommandType::RefreshAudio);
+    Check(apc::control::IsRequestHeaderValid(header), "the server must accept a refresh-audio header");
+    header.Command = 5;
+    Check(!apc::control::IsRequestHeaderValid(header), "the server must reject the retired reconnect command");
+}
+
 void TestCommandProtocolTimeoutAndCancellation() {
     {
         wil::unique_hfile server;
@@ -201,6 +230,7 @@ int RunProtocolBoundaryTests() {
     TestCommandProtocolRoundTrip();
     TestCommandProtocolDelayedResponseReader();
     TestCommandProtocolStrictValidation();
+    TestCommandProtocolAcceptsEveryCommand();
     TestCommandProtocolTimeoutAndCancellation();
     TestCommandProtocolRejectsInvalidHeader();
     return g_failures;

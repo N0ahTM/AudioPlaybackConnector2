@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-18
+
 ### Added
 - Show the audio stream watchdog in the tray: the icon pulses orange while it restarts a connected device's audio after detected silence, and stays orange with the tooltip "Connected, but no audio" when the device still streams silence after every restart. Paused playback and the routine restart after each connection never change the icon.
 - Detect a blocked UI: when the app stops responding for three seconds, the log records how long and in which step, and the first time per session a local memory dump is written to the `Diagnostics` folder next to the log. At most three dumps are kept; they stay on the PC unless you share them.
@@ -19,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Starting the app while it is already running no longer crashes the second process on exit. A start from the Start menu now opens the device picker of the running app; a startup task or notification start ends silently.
 - Going to sleep no longer blocks the app's UI thread. The audio watchdog, the settings write and the device suspend now finish in the background, a resume waits for an unfinished device suspend instead of overtaking it, and the log records each suspend and resume step with its duration.
 - The device picker no longer stays unavailable until restart after a double-click on the tray icon while it opens. A hide requested during opening waits for the picker to open, and a picker that neither opens nor closes within two seconds is recreated on the next click.
+
+### Known limitations
+- Silent connections are caused by the Windows Bluetooth audio driver; the app works around them. If the tray icon stays orange with "Connected, but no audio", use **Help > Restart audio** ([#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1)).
+- Windows may ignore per-app output routing for A2DP sink audio ([#13](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/13)).
 
 ## [0.9.3] - 2026-11-29
 

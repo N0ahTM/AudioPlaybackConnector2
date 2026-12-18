@@ -27,7 +27,7 @@ Opening the raw `.msixbundle` does not associate the installation with the App I
 3. Choose **Help** in the tray menu, or **? Help** in Settings, then expand diagnostics to copy the report or open the log folder.
 4. Include the app version, Windows build, installation method, and reproducible steps in a bug report.
 
-Privacy mode redacts device names and IDs. Crash dumps remain local unless you share them and may contain sensitive memory, so review them first.
+Privacy mode redacts device names and IDs. Crash dumps remain local unless you share them and may contain sensitive memory, so review them first. The same applies to the dump in the `Diagnostics` folder next to the log, which the app writes once per session when its UI stays blocked for three seconds; the log records how long it was blocked and in which step.
 
 The app also hands fatal faults to Windows Error Reporting (WER), preserving the original exception record/context when available. Windows diagnostic settings, consent and organization policy control Microsoft's collection and submission; the app does not override them. Local crash files are separate from WER reports. A local dump does not prove that Partner Center received a report, and missing Store details do not mean there was no crash.
 

@@ -137,6 +137,9 @@ UiStallMonitor::StepScope::~StepScope() {
 /*//////// Constructors //////////////////////////////////////////////////////////////////////////////////////*/
 /*------------------------------------------------------------------------------------------------------------*/
 
+UiStallMonitor::UiStallMonitor(util::LogSink log, PostPing post, WriteDump dump)
+    : UiStallMonitor(std::move(log), std::move(post), std::move(dump), Options{}) {}
+
 UiStallMonitor::UiStallMonitor(util::LogSink log, PostPing post, WriteDump dump, Options options)
     : m_state(std::make_shared<State>()) {
     m_state->Log = std::move(log);

@@ -59,7 +59,10 @@ public:
     /*//////// Constructors //////////////////////////////////////////////////////////////////////////////////////*/
     /*------------------------------------------------------------------------------------------------------------*/
 
-    UiStallMonitor(util::LogSink log, PostPing post, WriteDump dump, Options options = {});
+    // An overload instead of a defaulted Options argument: clang rejects the member initializers of a nested type
+    // in a default argument of its enclosing class.
+    UiStallMonitor(util::LogSink log, PostPing post, WriteDump dump);
+    UiStallMonitor(util::LogSink log, PostPing post, WriteDump dump, Options options);
     ~UiStallMonitor();
     UiStallMonitor(UiStallMonitor const&) = delete;
     UiStallMonitor& operator=(UiStallMonitor const&) = delete;

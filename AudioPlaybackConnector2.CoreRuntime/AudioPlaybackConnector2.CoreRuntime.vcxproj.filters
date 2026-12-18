@@ -96,9 +96,6 @@
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\SingleInstanceGuard.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
-    <ClInclude Include="..\AudioPlaybackConnector2\include\app\UiStallMonitor.hpp">
-      <Filter>Headers\App</Filter>
-    </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\StartupTaskCoordinator.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
@@ -106,6 +103,9 @@
       <Filter>Headers\App</Filter>
     </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\app\UiRefreshScheduler.hpp">
+      <Filter>Headers\App</Filter>
+    </ClInclude>
+    <ClInclude Include="..\AudioPlaybackConnector2\include\app\UiStallMonitor.hpp">
       <Filter>Headers\App</Filter>
     </ClInclude>
     <ClInclude Include="..\AudioPlaybackConnector2\include\control\CliParser.hpp">
@@ -249,9 +249,6 @@
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\SingleInstanceGuard.cpp">
       <Filter>Source\App</Filter>
     </ClCompile>
-    <ClCompile Include="..\AudioPlaybackConnector2\src\app\UiStallMonitor.cpp">
-      <Filter>Source\App</Filter>
-    </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\StartupTaskCoordinator.cpp">
       <Filter>Source\App</Filter>
     </ClCompile>
@@ -259,6 +256,9 @@
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\app\UiRefreshScheduler.cpp">
+      <Filter>Source\App</Filter>
+    </ClCompile>
+    <ClCompile Include="..\AudioPlaybackConnector2\src\app\UiStallMonitor.cpp">
       <Filter>Source\App</Filter>
     </ClCompile>
     <ClCompile Include="..\AudioPlaybackConnector2\src\control\CliParser.cpp">

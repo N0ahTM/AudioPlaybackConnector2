@@ -105,6 +105,8 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         if (now - *state.SessionSeenAt >= Policy::SessionSettle) {
             return BeginKick(state, now, AudioStreamKickReason::Connected, decision);
         }
+        // A stream that starts together with the connection waits for its audio like any other.
+        if (isStreaming) decision.NextWake = Policy::AwaitingSampleInterval;
         return decision;
     }
 

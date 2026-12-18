@@ -199,6 +199,20 @@ void TestDigitalSilenceExhaustsTheBudget() {
     Check(h.SilenceUntilKick(c_stalled).has_value(), "a new streaming episode must be allowed to kick again");
 }
 
+void TestAStreamStartingWithTheConnectionIsConfirmedQuickly() {
+    using apc::audio::AudioStreamHealth;
+    Harness h;
+    auto const first = h.Step(c_stalled);
+    Check(first.StreamStarted && first.NextWake == AudioStreamRecoveryPolicy::AwaitingSampleInterval &&
+              AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::AwaitingAudio,
+          "a stream that starts with the connection must be sampled fast while the session settles");
+    auto const audible = h.Step(c_playing);
+    Check(audible.Action == AudioStreamAction::None &&
+              audible.AudioArrived == AudioStreamRecoveryPolicy::AwaitingSampleInterval &&
+              AudioStreamRecoveryPolicy::Health(h.State) == AudioStreamHealth::Normal && !h.State.ConnectKickPending,
+          "its audio must be confirmed at the next fast sample and settle the connect kick");
+}
+
 void TestEveryStreamIsTraced() {
     Harness h;
     auto const started = h.Step(c_playing);
@@ -398,6 +412,7 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestAudibleAudioClearsTheSilentState();
     TestOnlyAStreamWithoutAudioWaitsForIt();
     TestEveryStreamIsTraced();
+    TestAStreamStartingWithTheConnectionIsConfirmedQuickly();
     if (g_failures.load() == 0) std::cout << "AudioStreamRecoveryPolicy tests passed\n";
     return g_failures.load();
 }

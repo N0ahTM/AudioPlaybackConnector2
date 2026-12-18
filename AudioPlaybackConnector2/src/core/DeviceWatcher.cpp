@@ -60,6 +60,11 @@ public:
     void Stop() noexcept override {
         if (!m_watcher) return;
         try {
+            // The owner stops the watcher before releasing it and the destructor stops it again; Windows rejects a
+            // second Stop with E_ILLEGAL_METHOD_CALL, so only a running watcher is stopped.
+            using winrt::Windows::Devices::Enumeration::DeviceWatcherStatus;
+            auto const status = m_watcher.Status();
+            if (status != DeviceWatcherStatus::Started && status != DeviceWatcherStatus::EnumerationCompleted) return;
             m_watcher.Stop();
         } catch (winrt::hresult_error const& error) {
             m_log.Exception(L"[DeviceWatcher] failed to stop DeviceInformation watcher", error);

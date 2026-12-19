@@ -7,13 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- The log records when a device starts and stops streaming, how long after the start its first audio arrived and after which restart, and whether a stream ended without any audio. A silent stream can now be told apart from a paused source afterwards.
-- The tray icon pulses orange from the start of a stream until its first audio arrives, then shows the device as connected. A device that is connected but not playing never pulses. The caution icon "Connected, but no audio" now follows two failed restarts instead of three, about eight seconds after a silent stream started; the app checks a starting stream four times a second.
-- Restarting the audio of a silent device, automatically or with **Help > Restart audio**, now interrupts it for about a quarter of a second instead of more than a second. The app unmutes the device's audio session as soon as Windows has stopped its stream instead of after a fixed second, and the log records how long the session stayed muted.
+## [0.9.5] - 2026-12-20
 
 ### Fixed
-- `apc2ctl refresh-audio` works again. Since 0.9.3 the command line and the app rejected it as an invalid request before it reached the app.
+- If Windows briefly loses track of an audio session during a restart, the app retries unmuting that same session. A replacement session keeps its own mute setting.
+- `apc2ctl refresh-audio` works again. Since 0.9.3 the command line and the app rejected the request before it could restart audio.
+
+### Changed
+- Audio restarts usually interrupt playback for less time. The app checks every 20 ms while muted and unmutes as soon as Windows reports that the stream has stopped.
+- The tray icon pulses orange while a new stream waits for its first audio. If two automatic recovery attempts fail, the icon stays orange and shows "Connected, but no audio". Paused playback and sessions you muted yourself do not trigger the animation.
+- The log records stream duration, time to first audio, restart attempts and how long each session stayed muted. Disconnecting closes the current log entry, and audio from a new session counts only toward that session.
+
+### Known limitations
+- The app works around a Windows Bluetooth audio driver issue. If a device stays silent, try **Help > Restart audio** ([#1](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/1)).
+- Windows may ignore per-app output routing for A2DP sink audio ([#13](https://github.com/N0ahTM/AudioPlaybackConnector2/issues/13)).
 
 ## [0.9.4] - 2026-12-18
 

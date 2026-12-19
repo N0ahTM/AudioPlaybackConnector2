@@ -161,6 +161,21 @@ void TestRecoveryIsNotReportedAcrossEpisodes() {
           "audio in a later episode must not be attributed to an earlier restart");
 }
 
+void TestLostSessionCannotRecoverInTheNextEpisode() {
+    Harness h;
+    h.SkipConnectKick();
+    EndEpisode(h);
+    Check(h.SilenceUntilKick(c_stalled).has_value(), "the silent episode must be restarted");
+    h.FinishKick(c_stalled);
+    const auto lost = h.Step(c_noSession);
+    Check(lost.StreamEnded.has_value() && !lost.StreamEndedAudible,
+          "losing the session during recovery must close the silent episode");
+    const auto next = h.Step(c_playing);
+    Check(next.StreamStarted && next.AudioArrived == 0ms && next.RestartsBeforeAudio == 0 &&
+              next.Event == AudioStreamEvent::None && next.SinceRestart == 0ms,
+          "the first audio of a replacement session must not be attributed to an earlier restart");
+}
+
 void TestDigitalSilenceExhaustsTheBudget() {
     Harness h;
     h.SkipConnectKick();
@@ -403,6 +418,7 @@ int RunAudioStreamRecoveryPolicyTests() {
     TestStalledStreamIsKickedAndRecovers();
     TestSilenceAfterAudioInTheSameEpisodeIsContent();
     TestRecoveryIsNotReportedAcrossEpisodes();
+    TestLostSessionCannotRecoverInTheNextEpisode();
     TestDigitalSilenceExhaustsTheBudget();
     TestManualRequest();
     TestLostSessionEndsTheMuteHoldImmediately();

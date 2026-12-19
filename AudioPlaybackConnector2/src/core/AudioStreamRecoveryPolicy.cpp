@@ -31,13 +31,6 @@ AudioStreamDecision BeginKick(AudioStreamRecoveryState& state,
     return decision;
 }
 
-void EndEpisode(AudioStreamRecoveryState const& state,
-                AudioStreamRecoveryState::TimePoint now,
-                AudioStreamDecision& decision) noexcept {
-    decision.StreamEnded = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.StreamingSince);
-    decision.StreamEndedAudible = state.HeardAudioThisEpisode;
-}
-
 AudioStreamDecision Observe(AudioStreamRecoveryState& state,
                             AudioStreamSample const& sample,
                             AudioStreamRecoveryState::TimePoint now,
@@ -45,10 +38,8 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
     AudioStreamDecision decision{.NextWake = Policy::SampleInterval};
 
     if (!sample.EndpointFound || !sample.SessionFound) {
-        if (state.WasStreaming) EndEpisode(state, now, decision);
+        decision = Policy::EndEpisode(state, now);
         state.SessionSeenAt.reset();
-        state.SilentSince.reset();
-        state.WasStreaming = false;
         state.UserMuted = false;
         if (manualRequest) decision.Event = AudioStreamEvent::ManualSkippedNoSession;
         return decision;
@@ -66,7 +57,7 @@ AudioStreamDecision Observe(AudioStreamRecoveryState& state,
         state.StreamingSince = now;
         decision.StreamStarted = true;
     } else if (!isStreaming && state.WasStreaming) {
-        EndEpisode(state, now, decision);
+        decision = Policy::EndEpisode(state, now);
     }
     state.WasStreaming = isStreaming;
     state.UserMuted = sample.SessionMuted;
@@ -171,6 +162,18 @@ AudioStreamDecision AudioStreamRecoveryPolicy::Step(AudioStreamRecoveryState& st
         case AudioStreamPhase::Observing: break;
     }
     return Observe(state, sample, now, manualRequest);
+}
+
+AudioStreamDecision AudioStreamRecoveryPolicy::EndEpisode(AudioStreamRecoveryState& state,
+                                                          AudioStreamRecoveryState::TimePoint now) noexcept {
+    AudioStreamDecision decision{.NextWake = SampleInterval};
+    state.SilentSince.reset();
+    state.AwaitingRecovery = false;
+    if (std::exchange(state.WasStreaming, false)) {
+        decision.StreamEnded = std::chrono::duration_cast<std::chrono::milliseconds>(now - state.StreamingSince);
+        decision.StreamEndedAudible = state.HeardAudioThisEpisode;
+    }
+    return decision;
 }
 
 AudioStreamHealth AudioStreamRecoveryPolicy::Health(AudioStreamRecoveryState const& state) noexcept {

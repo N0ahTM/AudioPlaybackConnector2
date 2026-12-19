@@ -372,7 +372,7 @@ public:
 class SilentAudioStreamPlatform final : public apc::audio::AudioStreamPlatform {
 public:
     [[nodiscard]] apc::audio::AudioStreamObservation Observe(std::wstring const&) override { return {}; }
-    [[nodiscard]] bool SetSessionMute(std::wstring const&, bool) override { return false; }
+    [[nodiscard]] bool SetSessionMute(apc::audio::AudioStreamSession const&, bool) override { return false; }
 };
 
 void TestRefreshAudioRequestsOnlyConnectedDevices() {

@@ -36,7 +36,7 @@ struct Binding {
 };
 
 struct SessionMatch {
-    wil::com_ptr_nothrow<IAudioSessionControl> Control;
+    wil::com_ptr_nothrow<IAudioSessionControl2> Control;
     std::wstring RenderEndpointId;
     std::wstring EndpointGuid;
 };
@@ -104,7 +104,11 @@ public:
             binding->second.RenderEndpointId = session.RenderEndpointId;
             wil::com_ptr_nothrow<ISimpleAudioVolume> volume;
             BOOL muted = FALSE;
-            if (SUCCEEDED(session.Control.query_to(&volume)) && volume && SUCCEEDED(volume->GetMute(&muted))) {
+            wil::unique_cotaskmem_string instance;
+            if (!session.RenderEndpointId.empty() &&
+                SUCCEEDED(session.Control->GetSessionInstanceIdentifier(&instance)) && instance && *instance.get() &&
+                SUCCEEDED(session.Control.query_to(&volume)) && volume && SUCCEEDED(volume->GetMute(&muted))) {
+                observation.Session = {std::move(session.RenderEndpointId), instance.get()};
                 observation.Sample.SessionFound = true;
                 observation.Sample.SessionMuted = muted != FALSE;
                 AudioSessionState sessionState = AudioSessionStateInactive;
@@ -116,15 +120,25 @@ public:
         return observation;
     }
 
-    [[nodiscard]] bool SetSessionMute(std::wstring const& deviceId, bool muted) override {
-        auto const binding = m_bindings.find(deviceId);
-        if (binding == m_bindings.end()) return false;
+    [[nodiscard]] bool SetSessionMute(AudioStreamSession const& session, bool muted) override {
         auto enumerator = Enumerator();
-        if (!enumerator) return false;
-        auto const session = FindSession(enumerator.get(), binding->second);
-        wil::com_ptr_nothrow<ISimpleAudioVolume> volume;
-        if (!session.Control || FAILED(session.Control.query_to(&volume)) || !volume) return false;
-        return SUCCEEDED(volume->SetMute(muted ? TRUE : FALSE, nullptr));
+        wil::com_ptr_nothrow<IMMDevice> render;
+        if (!enumerator || FAILED(enumerator->GetDevice(session.RenderEndpointId.c_str(), &render)) || !render) {
+            return false;
+        }
+        bool applied = false;
+        ForEachSession(render.get(), [&](auto const& control, std::wstring_view) {
+            wil::unique_cotaskmem_string instance;
+            if (FAILED(control->GetSessionInstanceIdentifier(&instance)) || !instance ||
+                session.InstanceId != instance.get()) {
+                return false;
+            }
+            wil::com_ptr_nothrow<ISimpleAudioVolume> volume;
+            applied = SUCCEEDED(control.query_to(&volume)) && volume &&
+                      SUCCEEDED(volume->SetMute(muted ? TRUE : FALSE, nullptr));
+            return true;
+        });
+        return applied;
     }
 
 private:
@@ -188,7 +202,7 @@ private:
                 !control2 || FAILED(control2->GetSessionIdentifier(&identifier)) || !identifier) {
                 continue;
             }
-            if (visit(control, std::wstring_view(identifier.get()))) return;
+            if (visit(control2, std::wstring_view(identifier.get()))) return;
         }
     }
 
@@ -210,7 +224,7 @@ private:
     [[nodiscard]] static SessionMatch FindSessionOn(IMMDevice* renderEndpoint, std::wstring_view endpointGuid) {
         SessionMatch match;
         ForEachSession(renderEndpoint,
-                       [&](wil::com_ptr_nothrow<IAudioSessionControl> const& control, std::wstring_view identifier) {
+                       [&](wil::com_ptr_nothrow<IAudioSessionControl2> const& control, std::wstring_view identifier) {
                            if (!EqualsIgnoreCase(EndpointGuidOf(identifier), endpointGuid)) return false;
                            match.Control = control;
                            match.RenderEndpointId = DeviceIdOf(renderEndpoint);
@@ -242,7 +256,7 @@ private:
         std::optional<Binding> binding;
         ForEachActiveRenderEndpoint(enumerator, [&](IMMDevice* render) {
             ForEachSession(
-                render, [&](wil::com_ptr_nothrow<IAudioSessionControl> const& control, std::wstring_view identifier) {
+                render, [&](wil::com_ptr_nothrow<IAudioSessionControl2> const& control, std::wstring_view identifier) {
                     auto const guid = EndpointGuidOf(identifier);
                     if (guid.empty()) return false;
                     std::wstring captureId(c_captureEndpointPrefix);

@@ -105,12 +105,23 @@ std::unique_ptr<AudioStreamTimer> CreateNativeTimer(AudioStreamWatchdogDependenc
 /*------------------------------------------------------------------------------------------------------------*/
 
 struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatchdog::State> {
+    // A brief discovery gap can overlap the first 20 ms probe. Retry on the existing timer, never in a wait loop.
+    static constexpr std::chrono::milliseconds RestoreInterval{100};
+    static constexpr std::size_t MaxRestoreRetries = 10;
+
+    struct OwnedMute {
+        std::chrono::steady_clock::time_point Since;
+        std::optional<std::chrono::steady_clock::time_point> RetryAt;
+        std::size_t Retries = 0;
+    };
+
     struct Entry {
         std::wstring Id;
         std::wstring EndpointTag;
+        // Pinned from the mute until its restoration, even if the device acquires a different session.
+        AudioStreamSession Session;
         AudioStreamRecoveryState Recovery;
-        bool OwnsMute = false;
-        std::chrono::steady_clock::time_point MutedAt{};
+        std::optional<OwnedMute> Mute;
     };
 
     util::LogSink Log;
@@ -145,21 +156,36 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         }
     }
 
-    void Release(Entry& entry) noexcept {
-        if (!std::exchange(entry.OwnsMute, false)) return;
-        auto restored = false;
+    // An entry being retired has no next wake. Always make one final attempt, even before a pending retry is due.
+    void Release(Entry& entry, bool finalAttempt) noexcept {
+        if (!entry.Mute) return;
+        auto& mute = *entry.Mute;
+        bool restored = false;
         try {
-            restored = Platform->SetSessionMute(entry.Id, false);
+            restored = Platform->SetSessionMute(entry.Session, false);
         } catch (...) {
         }
+        if (!restored && !finalAttempt) {
+            if (mute.Retries < MaxRestoreRetries) {
+                ++mute.Retries;
+                mute.RetryAt = Now() + RestoreInterval;
+            } else {
+                // Keep ownership but stop probing. The next successful observation or retirement gets one last try.
+                mute.RetryAt.reset();
+                Log.Write(L"[AudioStreamWatchdog] warning: session unmute deferred until session discovery resumes");
+            }
+            return;
+        }
         try {
-            auto const held = std::chrono::duration_cast<std::chrono::milliseconds>(Now() - entry.MutedAt);
-            Log.Write(std::format(L"[AudioStreamWatchdog] session unmuted after {} ms endpoint={} restored={}",
+            const auto held = std::chrono::duration_cast<std::chrono::milliseconds>(Now() - mute.Since);
+            Log.Write(std::format(L"[AudioStreamWatchdog] {} after {} ms endpoint={} retries={}",
+                                  restored ? L"session unmuted" : L"warning: session unmute failed",
                                   held.count(),
                                   entry.EndpointTag,
-                                  restored));
+                                  mute.Retries));
         } catch (...) {
         }
+        entry.Mute.reset();
     }
 
     // Every streaming episode leaves its start, its first audio and its end in the log, so a silent stream can be
@@ -233,27 +259,59 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
     }
 
     [[nodiscard]] std::chrono::milliseconds Advance(Entry& entry, bool manualRequest) noexcept {
+        // Do not feed our own mute to the user-mute branch or advance the settle clock while restoration is pending.
+        if (entry.Mute && entry.Mute->RetryAt) {
+            const auto remaining = *entry.Mute->RetryAt - Now();
+            if (remaining > std::chrono::steady_clock::duration::zero())
+                return std::chrono::ceil<std::chrono::milliseconds>(remaining);
+            Release(entry, false);
+            if (entry.Mute) return entry.Mute->RetryAt ? RestoreInterval : AudioStreamRecoveryPolicy::SampleInterval;
+            entry.Recovery.PhaseSince = entry.Recovery.LastKickEndedAt = Now();
+            return AudioStreamRecoveryPolicy::UnmuteSettle;
+        }
+
         AudioStreamObservation observation;
         try {
             observation = Platform->Observe(entry.Id);
         } catch (...) {
             observation = {};
         }
-        if (!observation.EndpointTag.empty()) entry.EndpointTag = std::move(observation.EndpointTag);
-
         auto const now = Now();
+        if (observation.Sample.SessionFound) {
+            const bool replaced =
+                !entry.Session.InstanceId.empty() && entry.Session.InstanceId != observation.Session.InstanceId;
+            if (entry.Mute && entry.Mute->Retries != 0) {
+                // Fast retries ran out. This is the first available session since then.
+                if (replaced || observation.Sample.SessionMuted)
+                    Release(entry, true);
+                else
+                    entry.Mute.reset();
+                if (!replaced) {
+                    entry.Recovery.PhaseSince = entry.Recovery.LastKickEndedAt = Now();
+                    return AudioStreamRecoveryPolicy::UnmuteSettle;
+                }
+            }
+            if (!entry.Mute) {
+                if (replaced) {
+                    // A replacement may arrive between samples with no intervening "missing" observation.
+                    Report(entry, AudioStreamRecoveryPolicy::EndEpisode(entry.Recovery, now));
+                    entry.Recovery = {.ConnectKickPending = false};
+                }
+                entry.Session = std::move(observation.Session);
+                entry.EndpointTag = std::move(observation.EndpointTag);
+            }
+        }
         auto decision = AudioStreamRecoveryPolicy::Step(entry.Recovery, observation.Sample, now, manualRequest);
         if (decision.Action == AudioStreamAction::Mute) {
             // Ownership is recorded before the call so that every exit path restores the session.
-            entry.OwnsMute = true;
-            entry.MutedAt = now;
+            entry.Mute.emplace(OwnedMute{.Since = now});
             auto muted = false;
             try {
-                muted = Platform->SetSessionMute(entry.Id, true);
+                muted = Platform->SetSessionMute(entry.Session, true);
             } catch (...) {
             }
             if (!muted) {
-                Release(entry);
+                Release(entry, true);
                 entry.Recovery.Phase = AudioStreamPhase::Observing;
                 decision.Event = AudioStreamEvent::None;
                 decision.NextWake = AudioStreamRecoveryPolicy::SampleInterval;
@@ -261,16 +319,23 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
                                       entry.EndpointTag));
             }
         } else if (decision.Action == AudioStreamAction::Unmute) {
-            Release(entry);
+            Release(entry, false);
+            if (entry.Mute) decision.NextWake = RestoreInterval;
         }
         Report(entry, decision);
         return decision.NextWake;
     }
 
+    // Removal can win the race with a final platform sample. Close the episode even during a restart.
+    void Retire(Entry& entry) noexcept {
+        Release(entry, true);
+        if (entry.Recovery.WasStreaming) Report(entry, AudioStreamRecoveryPolicy::EndEpisode(entry.Recovery, Now()));
+    }
+
     // Owned by the admitted wake. Restores every session this watchdog muted and forgets the devices.
     void ReleaseEntries() noexcept {
         for (auto& entry : Entries)
-            Release(entry);
+            Retire(entry);
         Entries.clear();
         PublishHealth(AudioStreamHealth::Normal);
     }
@@ -330,7 +395,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
         auto health = AudioStreamHealth::Normal;
         try {
             for (auto& entry : Entries) {
-                if (!std::ranges::binary_search(desired, entry.Id)) Release(entry);
+                if (!std::ranges::binary_search(desired, entry.Id)) Retire(entry);
             }
             std::erase_if(Entries, [&](Entry const& entry) { return !std::ranges::binary_search(desired, entry.Id); });
             for (auto const& id : desired) {
@@ -373,7 +438,7 @@ struct AudioStreamWatchdog::State : std::enable_shared_from_this<AudioStreamWatc
             Idle.wait(lock, [this] { return !Running; });
         }
         for (auto& entry : Entries)
-            Release(entry);
+            Retire(entry);
         Entries.clear();
         Health.store(AudioStreamHealth::Normal);
     }

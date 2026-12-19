@@ -1,11 +1,17 @@
 #include "TestCheck.hpp"
 
 #include <core/AudioStreamWatchdog.hpp>
+#include <util/Logger.hpp>
+#include <windows.h>
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -43,6 +49,8 @@ struct FakeWorld {
     std::size_t Observations = 0;
     bool ThrowOnObserve = false;
     bool FailMute = false;
+    std::wstring InstanceId = L"original";
+    std::chrono::steady_clock::time_point UnavailableUntil{};
     // Like the audio service, stop a session's stream while it is muted. Without it the state stays unknown.
     bool StopsMutedSessions = true;
     // Owned by the world so that no address of a test local outlives its scope.
@@ -96,8 +104,10 @@ public:
             std::scoped_lock lock(m_world->Mutex);
             ++m_world->Observations;
             if (m_world->ThrowOnObserve) throw std::runtime_error("observe failed");
+            if (m_world->Now < m_world->UnavailableUntil) return {};
             observation.Sample = m_world->Samples[deviceId];
             if (observation.Sample.SessionFound) {
+                observation.Session = {deviceId, m_world->InstanceId};
                 observation.Sample.SessionMuted = observation.Sample.SessionMuted || m_world->Muted[deviceId];
                 if (m_world->StopsMutedSessions && !observation.Sample.SessionActive) {
                     observation.Sample.SessionActive = !observation.Sample.SessionMuted;
@@ -112,10 +122,12 @@ public:
         return observation;
     }
 
-    [[nodiscard]] bool SetSessionMute(std::wstring const& deviceId, bool muted) override {
+    [[nodiscard]] bool SetSessionMute(apc::audio::AudioStreamSession const& session, bool muted) override {
         std::scoped_lock lock(m_world->Mutex);
+        const auto& deviceId = session.RenderEndpointId;
+        if (session.InstanceId != m_world->InstanceId) return false;
         m_world->MuteCalls.emplace_back(deviceId, muted);
-        if (muted && m_world->FailMute) return false;
+        if (m_world->Now < m_world->UnavailableUntil || (muted && m_world->FailMute)) return false;
         m_world->Muted[deviceId] = muted;
         return true;
     }
@@ -142,8 +154,9 @@ struct Fixture {
     std::shared_ptr<FakeWorld> World = std::make_shared<FakeWorld>();
     std::unique_ptr<AudioStreamWatchdog> Watchdog;
 
-    explicit Fixture(std::function<void()> healthChanged = {}) {
+    explicit Fixture(std::function<void()> healthChanged = {}, util::LogSink log = {}) {
         apc::audio::AudioStreamWatchdogDependencies dependencies;
+        dependencies.Log = std::move(log);
         dependencies.HealthChanged = std::move(healthChanged);
         dependencies.Platform = std::make_unique<FakePlatform>(World);
         dependencies.CreateTimer = [world = World](apc::audio::AudioStreamWatchdogDependencies::Wake wake) {
@@ -243,6 +256,82 @@ void TestMuteHoldBoundsASessionThatNeverStops() {
     Check(held == AudioStreamRecoveryPolicy::MuteHold, "an unknown session state must keep the bounded mute hold");
 }
 
+void TestTransientSessionLossRetriesTheOwnedUnmute() {
+    Fixture f;
+    f.SetSample(L"a", c_playing);
+    f.Watchdog->Reconcile({L"a"});
+    f.World->Fire();
+    Check(f.Watchdog->RequestKick({L"a"}) == 1, "the manual restart must be admitted");
+    f.DriveUntilMuted(L"a");
+    f.World->UnavailableUntil = f.World->Now + 100ms;
+    f.World->Fire();
+    Check(f.World->IsMuted(L"a") && f.World->MuteCallCount() == 2, "the first unmute must encounter the gap");
+    f.World->FireUntilIdle(16);
+    Check(!f.World->IsMuted(L"a"), "a transient failure must not strand the session muted");
+    Check(f.World->MuteCallCount() == 3, "the first successful retry must end the owned mute");
+    f.Watchdog->Stop();
+    Check(f.World->MuteCallCount() == 3, "stop must not unmute again after a successful retry");
+}
+
+void TestStopRetriesAnOutstandingUnmuteImmediately() {
+    Fixture f;
+    f.SetSample(L"a", c_paused);
+    f.Watchdog->Reconcile({L"a"});
+    f.DriveUntilMuted(L"a");
+    f.World->UnavailableUntil = f.World->Now + 100ms;
+    f.World->Fire();
+    Check(f.World->IsMuted(L"a"), "a failed unmute must keep its owner until the next attempt");
+    f.World->UnavailableUntil = f.World->Now;
+    f.Watchdog->Stop();
+    Check(!f.World->IsMuted(L"a"), "stop must retry immediately without waiting for the timer");
+    const auto calls = f.World->MuteCallCount();
+    f.World->Fire();
+    Check(f.World->MuteCallCount() == calls, "a queued retry must not run after shutdown");
+}
+
+void TestRestoreRetriesAreBounded() {
+    Fixture f;
+    f.SetSample(L"a", c_paused);
+    f.Watchdog->Reconcile({L"a"});
+    f.DriveUntilMuted(L"a");
+    f.World->UnavailableUntil = f.World->Now + 1h;
+    f.World->FireUntilIdle(32);
+    const auto calls = f.World->MuteCallCount();
+    Check(calls > 2 && calls <= 12, "an unavailable session must get a bounded series of retries");
+    f.World->FireUntilIdle(8);
+    Check(f.World->MuteCallCount() == calls && f.World->Armed == AudioStreamRecoveryPolicy::SampleInterval,
+          "an exhausted restore must return to the ordinary observation interval");
+    f.World->UnavailableUntil = f.World->Now;
+    f.World->Fire();
+    Check(!f.World->IsMuted(L"a") && f.World->MuteCallCount() == calls + 1,
+          "rediscovering the original muted session must restore it even after the fast retry window");
+}
+
+void TestReplacementWithoutAGapStartsANewEpisode() {
+    Fixture f;
+    f.SetSample(L"a", c_playing);
+    f.Watchdog->Reconcile({L"a"});
+    f.World->Fire();
+    f.World->InstanceId = L"replacement";
+    f.SetSample(L"a", c_stalled);
+    f.World->Fire();
+    Check(f.Watchdog->Health() == apc::audio::AudioStreamHealth::AwaitingAudio,
+          "a replacement session must not inherit the previous stream's audible state");
+}
+
+void TestReplacementSessionKeepsItsOwnMute() {
+    Fixture f;
+    f.SetSample(L"a", c_paused);
+    f.Watchdog->Reconcile({L"a"});
+    f.DriveUntilMuted(L"a");
+    f.World->InstanceId = L"replacement";
+    f.SetSample(L"a", c_userMuted);
+    f.World->FireUntilIdle(32);
+    f.Watchdog->Stop();
+    Check(f.World->MuteCallCount() == 1 && f.World->IsMuted(L"a"),
+          "restoring the original session must never unmute a replacement on the same endpoint");
+}
+
 void TestStopDuringTheMuteHoldRestoresTheSession() {
     Fixture f;
     f.SetSample(L"a", c_paused);
@@ -292,6 +381,32 @@ void TestDeviceLeavingDuringTheMuteHoldIsRestored() {
     f.World->Fire();
     Check(!f.World->IsMuted(L"a"), "a device that disconnects mid-kick must be unmuted");
     Check(!f.World->Fire(), "no device must leave the timer unarmed");
+}
+
+void TestDeviceRemovalClosesTheStreamInTheLog() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      std::format(L"APC-stream-{}-{}.log", GetCurrentProcessId(), GetTickCount64());
+    {
+        util::Logger logger(path);
+        Fixture f({}, logger.Sink());
+        f.SetSample(L"a", c_playing);
+        f.Watchdog->Reconcile({L"a"});
+        f.World->Fire();
+        f.World->Now += 1s;
+        f.Watchdog->Reconcile({});
+        f.World->Fire();
+        f.Watchdog->Stop();
+        Check(logger.Shutdown(5s), "the stream log must drain");
+    }
+    {
+        std::ifstream file(path, std::ios::binary);
+        const std::string log{std::istreambuf_iterator<char>{file}, {}};
+        Check(log.contains("stream started endpoint={tag}"), "the watched stream must be logged");
+        Check(log.contains("stream ended after 1000 ms audible=true endpoint={tag}") &&
+                  log.find("stream ended") == log.rfind("stream ended"),
+              "removing a playing device must log its duration and audibility exactly once");
+    }
+    std::filesystem::remove(path);
 }
 
 void TestPlatformFailuresAreContained() {
@@ -454,9 +569,15 @@ int RunAudioStreamWatchdogTests() {
     TestConnectKickMutesAndUnmutesOnce();
     TestUnmuteFollowsTheStoppedSession();
     TestMuteHoldBoundsASessionThatNeverStops();
+    TestTransientSessionLossRetriesTheOwnedUnmute();
+    TestStopRetriesAnOutstandingUnmuteImmediately();
+    TestRestoreRetriesAreBounded();
+    TestReplacementWithoutAGapStartsANewEpisode();
+    TestReplacementSessionKeepsItsOwnMute();
     TestStopDuringTheMuteHoldRestoresTheSession();
     TestQuiesceRestoresAndResumeObservesAgain();
     TestDeviceLeavingDuringTheMuteHoldIsRestored();
+    TestDeviceRemovalClosesTheStreamInTheLog();
     TestPlatformFailuresAreContained();
     TestUserMutedSessionIsNeverChanged();
     TestManualRequestAndMultipleDevices();

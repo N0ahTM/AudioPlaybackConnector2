@@ -11,8 +11,16 @@
 
 namespace apc::audio {
 
+// Reacquire the exact session across apartments, even if capture discovery temporarily loses the device.
+// Instance identifiers can contain private information and must never be logged.
+struct AudioStreamSession {
+    std::wstring RenderEndpointId;
+    std::wstring InstanceId;
+};
+
 struct AudioStreamObservation {
     AudioStreamSample Sample;
+    AudioStreamSession Session;
     // Endpoint GUID only: safe to log, redacted by the diagnostics collector.
     std::wstring EndpointTag;
 };
@@ -28,8 +36,8 @@ public:
     // normal result, not an error.
     [[nodiscard]] virtual AudioStreamObservation Observe(std::wstring const& deviceId) = 0;
 
-    // Returns false when the session could not be found or changed.
-    [[nodiscard]] virtual bool SetSessionMute(std::wstring const& deviceId, bool muted) = 0;
+    // Never substitute another session on the same device if the observed instance is unavailable.
+    [[nodiscard]] virtual bool SetSessionMute(AudioStreamSession const& session, bool muted) = 0;
 };
 
 [[nodiscard]] std::unique_ptr<AudioStreamPlatform> CreateWindowsAudioStreamPlatform();

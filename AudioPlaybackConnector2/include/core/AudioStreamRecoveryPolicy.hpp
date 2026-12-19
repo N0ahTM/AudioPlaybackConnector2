@@ -137,6 +137,10 @@ public:
                                                   AudioStreamRecoveryState::TimePoint now,
                                                   bool manualRequest) noexcept;
 
+    // A device can leave the watched set before another sample arrives, including during a restart.
+    [[nodiscard]] static AudioStreamDecision EndEpisode(AudioStreamRecoveryState& state,
+                                                        AudioStreamRecoveryState::TimePoint now) noexcept;
+
     [[nodiscard]] static AudioStreamHealth Health(AudioStreamRecoveryState const& state) noexcept;
 };
 

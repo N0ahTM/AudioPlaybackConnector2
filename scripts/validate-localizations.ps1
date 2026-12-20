@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$StringsDirectory = 'AudioPlaybackConnector2/res/strings'
+    [string]$StringsDirectory = 'src/App/res/strings'
 )
 
 Set-StrictMode -Version Latest

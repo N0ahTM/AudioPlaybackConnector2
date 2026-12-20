@@ -8,7 +8,7 @@ If 0.9.1 was installed with a GitHub Web/Offline Setup, open the 0.9.2 App Insta
 
 ## 1. Microsoft Store (recommended)
 
-Install [AudioPlaybackConnector2 from the Microsoft Store](https://apps.microsoft.com/detail/9n366pgkjz0k). The Store provides the Microsoft-signed package, selects x64 or ARM64, installs framework dependencies, and delivers updates automatically.
+Use the [Microsoft Store web installer](https://get.microsoft.com/installer/download/9n366pgkjz0k?referrer=appbadge) or install [AudioPlaybackConnector2 from the Microsoft Store](https://apps.microsoft.com/detail/9n366pgkjz0k). The Store provides the Microsoft-signed package, selects x64 or ARM64, installs framework dependencies, and delivers updates automatically.
 
 ## 2. GitHub App Installer (automatic updates)
 
@@ -37,6 +37,6 @@ This path works offline after all files have been downloaded, but it does not re
 
 ## 4. Build from source
 
-Clone the repository when you want to inspect, change, or contribute to the app. [CONTRIBUTING.md](../CONTRIBUTING.md) lists the Visual Studio components, restore, build, test, packaging, and signing commands.
+Clone the repository when you want to inspect, change, or contribute to the app. [CONTRIBUTING.md](../CONTRIBUTING.md) lists the Visual Studio components and commands to restore dependencies, build the app, and run tests. Use your own development certificate if you need a signed local package.
 
 For installation errors, see [Troubleshooting](TROUBLESHOOTING.md).

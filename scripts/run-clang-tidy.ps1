@@ -15,7 +15,7 @@ if ($LASTEXITCODE -ne 0 -or $version -notmatch 'LLVM version 22\.1\.7(?:\s|$)') 
 }
 $log = [IO.Path]::GetFullPath($LogPath)
 New-Item -ItemType Directory -Path (Split-Path $log) -Force | Out-Null
-$project = Join-Path $root 'AudioPlaybackConnector2.CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj'
+$project = Join-Path $root 'src/CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj'
 $config = Join-Path $root '.clang-tidy'
 # The MSBuild task defaults to clang-analyzer-* when no check list is given; pin the
 # configured set so the analysis matches .clang-tidy instead of generated-header noise.

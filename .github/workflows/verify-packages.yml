@@ -1,0 +1,124 @@
+name: Verify packages and update feed
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [check, attest, pages]
+        default: check
+        required: true
+      sha256:
+        description: Expected SHA-256 of the SPDX archive or the verified feed
+        type: string
+        required: true
+      previous:
+        description: Current feed SHA-256 before a Pages deployment
+        type: string
+permissions: {}
+concurrency:
+  group: public-package-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.actor == github.repository_owner && github.ref_type == 'tag' && inputs.operation != 'pages'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # Read draft assets
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Match every public asset against the pinned SPDX archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.sha256 }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$GITHUB_REF_NAME" --json tagName,isDraft,isPrerelease,assets > release.json
+          if [[ "$OPERATION" == attest ]]; then jq -e .isDraft release.json; fi
+          gh release download "$GITHUB_REF_NAME" -p AudioPlaybackConnector2_SBOM.zip
+          python .github/scripts/verify-packages.py "$EXPECTED" "$GITHUB_REF_NAME"
+      - name: Bind package digests to the verified SBOM
+        if: inputs.operation == 'attest'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: packages.sha256
+          sbom-path: manifest.spdx.json
+      - name: Attest the verified release contents at this tag
+        if: inputs.operation == 'attest'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: subjects.sha256
+
+  pages:
+    if: github.actor == github.repository_owner && github.ref_type == 'tag' && inputs.operation == 'pages'
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      attestations: read
+    env:
+      URL: https://n0ahtm.github.io/AudioPlaybackConnector2/AudioPlaybackConnector2.appinstaller
+      FILE: AudioPlaybackConnector2.appinstaller
+      EXPECTED: ${{ inputs.sha256 }}
+      PREVIOUS: ${{ inputs.previous }}
+    steps:
+      - name: Stage only the exact attested feed and preserve the current version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$EXPECTED" =~ ^[a-f0-9]{64}$ && "$PREVIOUS" =~ ^[a-f0-9]{64}$ ]]
+          mkdir candidate previous
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p "$FILE" -D candidate
+          echo "$EXPECTED  candidate/$FILE" | sha256sum --check
+          gh attestation verify "candidate/$FILE" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/verify-packages.yml" --deny-self-hosted-runners
+          curl -fsSL --retry 3 "$URL" -o "previous/$FILE"
+          echo "$PREVIOUS  previous/$FILE" | sha256sum --check
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          def version(folder):
+              root = ET.parse(folder + "/" + os.environ["FILE"]).getroot()
+              return tuple(map(int, root.attrib["Version"].split(".")))
+          if version("candidate") < version("previous"):
+              raise ValueError("Feed downgrade")
+          PY
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: candidate
+          path: candidate
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: previous
+          path: previous
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: candidate
+      - name: Check the published bytes
+        run: |
+          for i in {1..12}; do
+            if curl -fsSL --max-time 30 "$URL?run=$GITHUB_RUN_ID-$i" -o live && cmp -s live "candidate/$FILE"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - id: rollback
+        if: failure() && (steps.deploy.outcome == 'failure' || steps.deploy.outcome == 'success')
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: previous
+      - name: Verify the restored feed
+        if: failure() && steps.rollback.outcome == 'success'
+        run: |
+          for i in {1..12}; do
+            if curl -fsSL --max-time 30 "$URL?restore=$GITHUB_RUN_ID-$i" -o live && cmp -s live "previous/$FILE"; then exit 0; fi
+            sleep 10
+          done
+          exit 1

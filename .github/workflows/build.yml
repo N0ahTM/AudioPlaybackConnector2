@@ -106,20 +106,10 @@ jobs:
         python scripts/update-vs-filters.py --check
         if ($LASTEXITCODE -ne 0) { throw "Visual Studio filters are out of date." }
         ./scripts/update-cli-reference.ps1 -Check
-        ./scripts/test-release-metadata.ps1
-        ./scripts/test-store-tag-notes.ps1
-        ./scripts/test-release-version.ps1
-        ./scripts/test-release-promotion.ps1
-        ./scripts/test-build-attestations.ps1
-        python scripts/test-sbom.py
-        if ($LASTEXITCODE -ne 0) { throw "SBOM gate tests failed." }
         python scripts/test-dependency-vulnerabilities.py
         if ($LASTEXITCODE -ne 0) { throw "Dependency vulnerability gate tests failed." }
         python scripts/test-dependency-licenses.py
         if ($LASTEXITCODE -ne 0) { throw "Dependency license gate tests failed." }
-        ./scripts/test-package-notices.ps1
-        python scripts/test-store-symbols.py
-        if ($LASTEXITCODE -ne 0) { throw "Store symbol identity tests failed." }
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
@@ -155,20 +145,20 @@ jobs:
     - name: Run CppCheck
       shell: pwsh
       run: |
-        $files = git ls-files 'AudioPlaybackConnector2/src/*.cpp' 'AudioPlaybackConnector2/ui/*.cpp'
+        $files = git ls-files 'src/App/src/*.cpp' 'src/App/ui/*.cpp'
         cppcheck `
           --enable=warning,performance,portability `
           --std=c++20 `
           --language=c++ `
           --platform=win64 `
           --inline-suppr `
-          -IAudioPlaybackConnector2/include `
-          -IAudioPlaybackConnector2/res `
-          -IAudioPlaybackConnector2/ui `
-          -IAudioPlaybackConnector2/ui/App `
-          -IAudioPlaybackConnector2/ui/MainWindow `
-          -IAudioPlaybackConnector2/ui/DevicePickerView `
-          -IAudioPlaybackConnector2/ui/SettingsWindow `
+          -Isrc/App/include `
+          -Isrc/App/res `
+          -Isrc/App/ui `
+          -Isrc/App/ui/App `
+          -Isrc/App/ui/MainWindow `
+          -Isrc/App/ui/DevicePickerView `
+          -Isrc/App/ui/SettingsWindow `
           --error-exitcode=1 `
           --template=gcc `
           $files
@@ -178,7 +168,7 @@ jobs:
 
     - name: Test CoreRuntime boundary verifier
       run: >
-        msbuild AudioPlaybackConnector2.CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj
+        msbuild src/CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj
         /p:Configuration=Release
         /p:Platform=x64
         /t:TestCoreRuntimeBoundaryVerifier

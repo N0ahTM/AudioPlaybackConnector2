@@ -6,10 +6,14 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Keep historical baselines comparable across the project directory move.
 PRODUCT_ROOTS = (
     "AudioPlaybackConnector2/",
     "AudioPlaybackConnector2.Control/",
     "AudioPlaybackConnector2.CoreRuntime/",
+    "src/App/",
+    "src/Control/",
+    "src/CoreRuntime/",
 )
 EXTENSIONS = {".cpp", ".hpp", ".h"}
 

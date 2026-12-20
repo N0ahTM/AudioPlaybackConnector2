@@ -26,7 +26,7 @@ if ($packages.Count -ne 1 -or $packages[0].Architecture -ne 'X64') {
 }
 $package = $packages[0]
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-Import-Module (Join-Path $repoRoot 'scripts/release/ReleaseVersion.psm1') -Force
+Import-Module (Join-Path $repoRoot 'scripts/build/ReleaseVersion.psm1') -Force
 $tags = @(git -C $repoRoot tag --list 'v*')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read release tags; fetch tags before testing a branch package.' }
 $releaseVersions = @(

@@ -1,6 +1,6 @@
 # Translating AudioPlaybackConnector2
 
-English `en.json` is canonical. All eight committed locales must contain exactly its keys and matching placeholders. Runtime English fallback remains available when a language resource cannot be loaded. Files under `AudioPlaybackConnector2/res/strings/` are UTF-8 JSON objects of non-empty strings.
+English `en.json` is canonical. All eight committed locales must contain exactly its keys and matching placeholders. Runtime English fallback remains available when a language resource cannot be loaded. Files under `src/App/res/strings/` are UTF-8 JSON objects of non-empty strings.
 
 ## Supported locales
 
@@ -28,4 +28,4 @@ Add a stable descriptive key to `en.json`; do not reuse an unrelated key for mat
 
 ## Add a new language
 
-Discuss naming, Windows mapping and maintenance first. In one PR, add locale JSON, ID in `res/resource.h`, embedding in `res/AudioPlaybackConnector2.rc`, setting/Windows-language mapping in StringResources.cpp, Settings choice and translated language names. Extend the validator, update the README language list, decide Store-notes support, build x64/ARM64 and test the packaged UI. Resource paths are relative to `AudioPlaybackConnector2/`.
+Discuss naming, Windows mapping and maintenance first. In one PR, add locale JSON, ID in `res/resource.h`, embedding in `res/AudioPlaybackConnector2.rc`, setting/Windows-language mapping in StringResources.cpp, Settings choice and translated language names. Extend the validator, update the README language list, decide Store-notes support, build x64/ARM64 and test the packaged UI. Resource paths are relative to `src/App/`.

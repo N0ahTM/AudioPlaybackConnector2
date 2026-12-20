@@ -50,8 +50,6 @@ Win32/
 # Configuration folders (Debug / Release)
 **/Debug/
 **/Release/
-!scripts/release/
-!scripts/release/*.ps1
 
 # MSBuild project-specific intermediate output folders
 # (These are the cryptic hashed folders like AudioPla.ce789cd7/)
@@ -173,7 +171,6 @@ artifacts/
 /installer/test/
 /installer/assets/
 /scripts/minidump_stack.cpp
-/scripts/release/prepare-local-release.ps1
 /scripts/test-performance-tools.ps1
 /scripts/test-picker-performance-tools.ps1
 
@@ -185,13 +182,9 @@ artifacts/
 static_analysis_log.txt
 
 # -----------------------------------------------------------------------------
-# 11. Bootstrapper Installer Staging
+# 11. Generated packages and dependencies
 # -----------------------------------------------------------------------------
 
-# Staged release payloads for the Inno Setup bootstrapper; only the runtime
-# script is source. Built installers land in dist/ (already ignored).
-installer/stage/*
-!installer/stage/install-app.ps1
-
+/installer/stage/
 # Manifest-mode C++ dependency restore
 /vcpkg_installed/

@@ -7,7 +7,10 @@ $ErrorActionPreference = 'Stop'
 $resolvedProject = (Resolve-Path -LiteralPath $ProjectPath).Path
 $projectDirectory = Split-Path -Parent $resolvedProject
 $parentDirectory = Split-Path -Parent $projectDirectory
-$repositoryDirectory = if (Test-Path -LiteralPath (Join-Path $parentDirectory '.git')) {
+$solutionRoot = Split-Path -Parent $parentDirectory
+$repositoryDirectory = if (Test-Path -LiteralPath (Join-Path $solutionRoot 'AudioPlaybackConnector2.slnx')) {
+    $solutionRoot
+} elseif (Test-Path -LiteralPath (Join-Path $parentDirectory '.git')) {
     $parentDirectory
 } else {
     $projectDirectory
@@ -182,9 +185,9 @@ $forbiddenSourcePattern = '(?i)(Microsoft::UI|winrt/Microsoft\.UI|Windows::UI::X
 $includePattern = '#\s*include\s*[<"]([^>"]+)[>"]'
 $searchRoots = @(
     (Join-Path $projectDirectory 'include'),
-    (Join-Path $repositoryDirectory 'AudioPlaybackConnector2\include'),
-    (Join-Path $repositoryDirectory 'AudioPlaybackConnector2\src'),
-    (Join-Path $repositoryDirectory 'AudioPlaybackConnector2\res')
+    (Join-Path $repositoryDirectory 'src\App\include'),
+    (Join-Path $repositoryDirectory 'src\App\src'),
+    (Join-Path $repositoryDirectory 'src\App\res')
 )
 $pending = [System.Collections.Generic.Queue[object]]::new()
 $visited = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)

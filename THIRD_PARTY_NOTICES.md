@@ -145,7 +145,7 @@ The Windows App SDK package is not licensed as a single MIT component. Its NuGet
 
 ## Microsoft Fluent UI System Icons
 
-**Usage:** Derived toast status icon assets under `AudioPlaybackConnector2 (Package)/Images/Toast*.scale-*.png`
+**Usage:** Derived toast status icon assets under `src/Package/Images/Toast*.scale-*.png`
 **License:** MIT
 **Source:** https://github.com/microsoft/fluentui-system-icons
 

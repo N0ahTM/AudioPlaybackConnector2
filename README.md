@@ -16,7 +16,7 @@ AudioPlaybackConnector2 plays audio from a paired Bluetooth source through a Win
 ## Quick Start
 
 1. Pair your Bluetooth audio source with Windows.
-2. Install from the [Microsoft Store](https://apps.microsoft.com/detail/9n366pgkjz0k).
+2. [Download the Microsoft Store installer](https://get.microsoft.com/installer/download/9n366pgkjz0k?referrer=appbadge) or [open the Store listing](https://apps.microsoft.com/detail/9n366pgkjz0k).
 3. Left-click the tray icon; select a device to connect or disconnect. Use **…** for device options, or the gear for Settings.
 
 Requires Windows 10 2004 (build 19041) or newer, an A2DP-capable Bluetooth adapter and a paired A2DP source.
@@ -45,7 +45,9 @@ See [Usage](docs/USAGE.md) and the [CLI reference](docs/CLI.md) for controls, se
 
 ## Installation Notes
 
-The Store provides signed x64/ARM64 packages, dependencies and automatic updates. GitHub offers a separately identified, self-signed `.appinstaller` with automatic updates or a manual `.msixbundle`. Follow [Installation](docs/INSTALLATION.md) for certificate trust and exact dependencies. Inno Setup installers are no longer produced.
+The Microsoft Store installer selects x64 or ARM64, installs dependencies and keeps the app up to date.
+
+For advanced installation, see the [GitHub package instructions](docs/INSTALLATION.md). The self-signed `.appinstaller` supports automatic updates. The `.msixbundle` requires manual updates. Both use a separate identity from the Store app.
 
 ## Privacy and Crash Reports
 
@@ -64,3 +66,8 @@ Inspired by [ysc3839/AudioPlaybackConnector](https://github.com/ysc3839/AudioPla
 ## License
 
 [MIT](LICENSE).
+
+
+## Build from source
+
+Clone with Git tags and follow the [build instructions](CONTRIBUTING.md). The [app](src/App), [runtime](src/CoreRuntime), [CLI](src/Control), [packaging project](src/Package) and [tests](tests/CoreTests) build without production credentials.

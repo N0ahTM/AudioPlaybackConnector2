@@ -6,11 +6,11 @@ Per-user Windows Bluetooth A2DP sink tray app. WinUI is a presentation adapter; 
 
 | Project | Responsibility |
 | --- | --- |
-| `AudioPlaybackConnector2` | Desktop app, composition, WinUI/tray/resources |
-| `AudioPlaybackConnector2.CoreRuntime` | Shared production application/core/platform behavior; no WinUI |
-| `AudioPlaybackConnector2.CoreTests` | Native tests linking that same runtime |
-| `AudioPlaybackConnector2.Control` | `apc2ctl.exe`: console I/O, correlation and trusted pipe transport |
-| `AudioPlaybackConnector2 (Package)` | x64/ARM64 MSIX packaging |
+| [`AudioPlaybackConnector2`](../src/App) | Desktop app, composition, WinUI/tray/resources |
+| [`AudioPlaybackConnector2.CoreRuntime`](../src/CoreRuntime) | Shared production application/core/platform behavior; no WinUI |
+| [`AudioPlaybackConnector2.CoreTests`](../tests/CoreTests) | Native tests linking that same runtime |
+| [`AudioPlaybackConnector2.Control`](../src/Control) | `apc2ctl.exe`: console I/O, correlation and trusted pipe transport |
+| [`AudioPlaybackConnector2 (Package)`](../src/Package) | x64/ARM64 MSIX packaging |
 
 ## Runtime flow
 

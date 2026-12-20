@@ -145,7 +145,7 @@ Reproducible checks:
 
 ```powershell
 pwsh ./scripts/test-core-runtime-boundary.ps1 -VerifierPath ./scripts/verify-core-runtime-boundary.ps1
-pwsh ./scripts/verify-core-runtime-boundary.ps1 -ProjectPath ./AudioPlaybackConnector2.CoreTests/AudioPlaybackConnector2.CoreTests.vcxproj
+pwsh ./scripts/verify-core-runtime-boundary.ps1 -ProjectPath ./tests/CoreTests/AudioPlaybackConnector2.CoreTests.vcxproj
 ./x64/Release/tests/AudioPlaybackConnector2.CoreTests.exe --suite CommandLineControlServer --seed 919076
 ```
 

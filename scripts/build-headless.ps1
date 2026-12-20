@@ -11,7 +11,8 @@ $repository = Split-Path -Parent $PSScriptRoot
 Push-Location $repository
 try {
     foreach ($project in @('CoreRuntime', 'CoreTests', 'Control')) {
-        & pwsh -NoProfile -File "$PSScriptRoot/verify-core-runtime-boundary.ps1" -ProjectPath "AudioPlaybackConnector2.$project/AudioPlaybackConnector2.$project.vcxproj"
+        $directory = if ($project -eq 'CoreTests') { 'tests' } else { 'src' }
+        & pwsh -NoProfile -File "$PSScriptRoot/verify-core-runtime-boundary.ps1" -ProjectPath "$directory/$project/AudioPlaybackConnector2.$project.vcxproj"
         if ($LASTEXITCODE -ne 0) { throw "Headless boundary verification failed for $project." }
     }
     $diagnostics = Join-Path ([IO.Path]::GetTempPath()) ('apc-headless-' + [guid]::NewGuid().ToString('N'))

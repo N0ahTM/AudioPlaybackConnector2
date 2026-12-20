@@ -1,5 +1,8 @@
 # Contributing
 
+The solution includes the WinUI app in `src/App`, native runtime in `src/CoreRuntime`, CLI in `src/Control`, and MSIX project in `src/Package`. Native regression tests live in `tests/CoreTests`. A normal clone with tags includes everything needed for local builds and tests. Production signing and Store submission are maintained separately.
+
+
 ## Prerequisites
 
 Visual Studio 2026 18.6+ with MSVC 14.51/v145, Desktop development with C++, VS vcpkg integration and Windows SDK 10.0.26100.0+. WinUI builds additionally need Windows application development. Runtime: Windows 10 2004+ (Windows 11 recommended). Use a VS developer shell with PowerShell 7.
@@ -15,7 +18,7 @@ pwsh ./scripts/build-headless.ps1 -Platform x64
 CoreRuntime concurrency/lifetime analysis:
 
 ```powershell
-msbuild AudioPlaybackConnector2.CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:RunCodeAnalysis=true
+msbuild src/CoreRuntime/AudioPlaybackConnector2.CoreRuntime.vcxproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:RunCodeAnalysis=true
 ```
 
 Seeded suite-order stress with per-run and global watchdog:
@@ -33,7 +36,7 @@ msbuild AudioPlaybackConnector2.slnx -t:restore -p:RestorePackagesConfig=true
 Unpackaged development build:
 
 ```powershell
-msbuild AudioPlaybackConnector2/AudioPlaybackConnector2.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:PreferredToolArchitecture=x64
+msbuild src/App/AudioPlaybackConnector2.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:PreferredToolArchitecture=x64
 ```
 
 Full native/package verification when required:
@@ -60,7 +63,7 @@ Failed headless restore/builds retain an MSBuild binlog at the reported private 
 
 For DEP0840 naming WinAppRuntime.Main.2/Singleton, install the [Windows App SDK runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads#windows-app-sdk-20) and [Singleton](https://apps.microsoft.com/detail/9p5z076k079h).
 
-Local MSIX uses a developer certificate. If signing thumbprint is unavailable, select/create a certificate in Package.appxmanifest > Packaging and update PackageCertificateThumbprint in the packaging project. Export/trust that certificate for another test machine; the public release certificate is unnecessary for local builds.
+Local package builds are unsigned by default. To install a local MSIX, select your own development certificate in Visual Studio and enable package signing. Keep the private key outside the repository.
 
 ## Local checks
 
@@ -70,20 +73,20 @@ Choose checks using the matrix; these are the source/runner commands:
 $files = git ls-files '*.cpp' '*.h' '*.hpp' '*.cxx' '*.cc' '*.ixx'
 clang-format --dry-run --Werror $files
 
-$files = git ls-files 'AudioPlaybackConnector2/src/*.cpp' 'AudioPlaybackConnector2/ui/*.cpp'
+$files = git ls-files 'src/App/src/*.cpp' 'src/App/ui/*.cpp'
 cppcheck `
   --enable=warning,performance,portability `
   --std=c++20 `
   --language=c++ `
   --platform=win64 `
   --inline-suppr `
-  -IAudioPlaybackConnector2/include `
-  -IAudioPlaybackConnector2/res `
-  -IAudioPlaybackConnector2/ui `
-  -IAudioPlaybackConnector2/ui/App `
-  -IAudioPlaybackConnector2/ui/MainWindow `
-  -IAudioPlaybackConnector2/ui/DevicePickerView `
-  -IAudioPlaybackConnector2/ui/SettingsWindow `
+  -Isrc/App/include `
+  -Isrc/App/res `
+  -Isrc/App/ui `
+  -Isrc/App/ui/App `
+  -Isrc/App/ui/MainWindow `
+  -Isrc/App/ui/DevicePickerView `
+  -Isrc/App/ui/SettingsWindow `
   --error-exitcode=1 `
   --template=gcc `
   $files
@@ -137,7 +140,7 @@ CI/final acceptance remain required. Cross-compilation is not ARM64 execution. R
 /*------------------------------------------------------------------------------------------------------------*/
 ```
 
-User-visible changes go under Unreleased; release preparation creates dated sections. See [Releasing](docs/RELEASING.md).
+User-visible changes go under Unreleased; release preparation creates dated sections.
 
 ## License
 
@@ -146,10 +149,6 @@ Contributions use the [MIT License](LICENSE).
 ## Dependency and supply-chain checks
 
 **Licenses:** after restore, `python scripts/verify-dependency-licenses.py --triplet x64-windows-static-md` (or `arm64-windows-static-md`). Reviewed `config/dependency-licenses.json` covers manifest pins, restored product/build dependencies, normalized copyright hashes and full notices. New dependencies/features/versions/license text require review, not blind hash regeneration. Offline checks: `python scripts/test-dependency-licenses.py`. vcpkg coverage does not replace NuGet notices, vulnerability review or SBOM.
-
-**SBOM:** `pwsh scripts/release/generate-sbom.ps1 -DropPath <staging-directory> -Tag vX.Y.Z` after assembling a fresh drop. Python 3.9+ on PATH and both architecture restores required; `-Triplets x64-windows-static-md` only for an explicitly x64-only local drop. Wrapper verifies config/sbom-tool.json pin, includes actual NuGet/vcpkg metadata, creates SPDX 2.2 and `_manifest/AudioPlaybackConnector2_SBOM.zip`. `python scripts/release/verify-sbom.py --drop <staging-directory>` verifies complete file/hash/external-reference coverage offline. sbom-tool links only SPDX 2.2 vcpkg documents; SPDX 2.3 documents from newer vcpkg stay bundled and hash-covered without an external reference, and any other version fails.
-
-**Attestations:** pinned release Action attests SBOM and provenance. Before promotion, scripts/release/verify-build-attestations.ps1 requires local coverage, provenance for every staged file and package/feed SBOM attestations bound to repo/tag commit/reusable workflow. Promotion verifier checks archive asset hashes. scripts/test-build-attestations.ps1 and scripts/test-release-promotion.ps1 mock GitHub; they do not verify real signed attestations. Local SBOM generation neither attests nor publishes.
 
 **Updates:** monthly Dependabot for Actions, three NuGet manifests and vcpkg registry; at most one version-update PR per ecosystem, no automerge. Review overrides/licenses/notices after baseline updates. Read-only Dependency Review rejects reported vulnerabilities in all PR dependency scopes; explicit license inventory handles missing Microsoft license metadata. GitHub graph omits vcpkg advisories; SHA-pinned Actions lack SemVer advisory alerts.
 

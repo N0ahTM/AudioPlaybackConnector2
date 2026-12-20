@@ -146,7 +146,7 @@ try {
 
     $includeProject = Join-Path $testDirectory 'IncludeContext.vcxproj'
     $nativeHeaders = Join-Path $testDirectory 'NativeHeaders'
-    $guiHeaders = Join-Path $testDirectory 'AudioPlaybackConnector2/include'
+    $guiHeaders = Join-Path $testDirectory 'src/App/include'
     New-Item -ItemType Directory -Path $nativeHeaders, $guiHeaders -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $testDirectory 'include-context.cpp') -Value '#include <pch.h>'
     Set-Content -LiteralPath (Join-Path $nativeHeaders 'pch.h') -Value '#include <cstdint>'

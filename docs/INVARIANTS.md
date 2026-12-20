@@ -121,6 +121,6 @@ Only the Store package enables StoreRatingPrompt.enabled. The prompt runs inside
 
 ## Distribution and verification limits
 
-Store/App Installer owns updates; the app performs no release lookup, download or installation. Distribution authorization is in [Releasing](RELEASING.md).
+Store/App Installer owns updates; the app performs no release lookup, download or installation. Distribution authorization is in the maintainer release process.
 
 Native test runner isolates LOCALAPPDATA and owns a process-wide WinRT apartment; worker threads initialize their own. Suites link production CoreRuntime and run sequentially. Seeded order and watchdog stress do not enumerate every interleaving. Headless tests cannot establish WinUI rendering, picker/tray/theme behavior, packaged notification activation, Bluetooth hardware transitions or native resource allocation/release. Those require the relevant platform acceptance checks.

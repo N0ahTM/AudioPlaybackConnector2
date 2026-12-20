@@ -10,9 +10,9 @@ updates:
         patterns: ['*']
   - package-ecosystem: nuget
     directories:
-      - /AudioPlaybackConnector2
-      - /AudioPlaybackConnector2.CoreRuntime
-      - /AudioPlaybackConnector2.CoreTests
+      - /src/App
+      - /src/CoreRuntime
+      - /tests/CoreTests
     schedule:
       interval: monthly
     open-pull-requests-limit: 1

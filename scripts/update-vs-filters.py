@@ -13,6 +13,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 ITEM_TYPES = {"ClCompile", "ClInclude", "None", "ResourceCompile"}
 PROJECTS = ("AudioPlaybackConnector2.CoreRuntime", "AudioPlaybackConnector2.CoreTests")
+PROJECT_DIRS = {
+    "AudioPlaybackConnector2": "src/App",
+    "AudioPlaybackConnector2.Control": "src/Control",
+    "AudioPlaybackConnector2.CoreRuntime": "src/CoreRuntime",
+    "AudioPlaybackConnector2.CoreTests": "tests/CoreTests",
+}
 ALL_PROJECTS = ("AudioPlaybackConnector2", "AudioPlaybackConnector2.Control", *PROJECTS)
 VISIBLE_TYPES = ITEM_TYPES | {"ApplicationDefinition", "Content", "Manifest", "Midl", "Page"}
 AREA_NAMES = {"app": "App", "control": "Control", "core": "Core", "services": "Services", "ui": "UI", "util": "Util"}
@@ -43,11 +49,13 @@ def test_group(filename: str) -> str:
 
 def filter_for(project: str, item_type: str, include: str) -> str:
     parts = include.replace("/", "\\").split("\\")
+    if parts[:3] == ["..", "..", "src"]:
+        parts = ["..", *parts[3:]]
     if item_type == "None" and parts[-1] == "packages.config":
         return "Dependencies"
     if item_type == "ResourceCompile" and parts[-1] == "StringResourcesTests.rc":
         return "Tests\\Localization"
-    if parts[0] == ".." and len(parts) >= 4 and parts[1] == "AudioPlaybackConnector2":
+    if parts[0] == ".." and len(parts) >= 4 and parts[1] == "App":
         area = parts[2]
         if area in ("src", "include"):
             root = "Source" if area == "src" else "Headers"
@@ -62,7 +70,7 @@ def filter_for(project: str, item_type: str, include: str) -> str:
 
 
 def render(project: str) -> bytes:
-    path = ROOT / project / f"{project}.vcxproj"
+    path = ROOT / PROJECT_DIRS[project] / f"{project}.vcxproj"
     source = ET.parse(path).getroot()
     items = [(element.tag.rsplit("}", 1)[-1], element.attrib["Include"])
              for element in source.iter()
@@ -85,11 +93,11 @@ def render(project: str) -> bytes:
         entry = ET.SubElement(group, f"{{{NS}}}{kind}", {"Include": include})
         ET.SubElement(entry, f"{{{NS}}}Filter").text = folder
     ET.indent(root, space="  ")
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True).replace(b"\n", b"\r\n") + b"\r\n"
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
 def validate_coverage(project: str) -> None:
-    directory = ROOT / project
+    directory = ROOT / PROJECT_DIRS[project]
     source = ET.parse(directory / f"{project}.vcxproj").getroot()
     filtered = ET.parse(directory / f"{project}.vcxproj.filters").getroot()
     items = {(entry.tag.rsplit("}", 1)[-1], entry.attrib["Include"])
@@ -118,7 +126,7 @@ def main() -> int:
     args = parser.parse_args()
     stale = []
     for project in PROJECTS:
-        path = ROOT / project / f"{project}.vcxproj.filters"
+        path = ROOT / PROJECT_DIRS[project] / f"{project}.vcxproj.filters"
         expected = render(project)
         if args.check:
             if not path.exists() or path.read_bytes().replace(b"\r\n", b"\n") != expected.replace(b"\r\n", b"\n"):

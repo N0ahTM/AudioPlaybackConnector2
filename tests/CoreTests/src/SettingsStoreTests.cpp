@@ -125,6 +125,11 @@ public:
         m_writeStarted.wait(lock, [&] { return m_writes != 0; });
     }
 
+    bool WaitForBlockedWrite() {
+        std::unique_lock lock(m_operationMutex);
+        return m_writeStarted.wait_for(lock, std::chrono::seconds{2}, [&] { return m_writes != 0 && m_blockWrites; });
+    }
+
     void WaitForCompletedWrites(unsigned int count) {
         std::unique_lock lock(m_operationMutex);
         m_writeCompleted.wait(lock, [&] { return m_completedWrites >= count; });
@@ -745,8 +750,9 @@ void TestRequestFlushWritesWithoutTheDebounceDelay() {
     auto deadline = SettingsStoreWakeup::Clock::time_point{} + std::chrono::milliseconds{300};
     Check(wakeup->WaitUntilParked(wakeup->Version(), deadline), "the worker must wait for the debounce deadline");
     store.RequestFlush();
-    storage->WaitForCompletedWrites(1);
-    Check(storage->Outputs().size() == 1 && !store.Snapshot().IsDirty,
+    // WriteAtomically signals before CompleteWrite records the persisted revision.
+    Check(wakeup->WaitUntilParked(wakeup->Version(), std::nullopt) && storage->Outputs().size() == 1 &&
+              !store.Snapshot().IsDirty,
           "a requested flush must be written by the worker without advancing the clock");
     Check(store.Shutdown(SettingsShutdownMode::Flush), "shutdown must complete after a requested flush");
 }
@@ -1179,16 +1185,22 @@ void TestShutdownBudgetRetainsBlockedWriterLifetime() {
     storage->BlockWrites();
     auto store = std::make_unique<SettingsStore>(std::filesystem::path{}, storage);
     static_cast<void>(store->SetLanguage(L"de"));
+    // Establish the blocked writer before starting the short shutdown budget.
+    store->RequestFlush();
+    if (!storage->WaitForBlockedWrite()) {
+        storage->ReleaseWrites();
+        Check(false, "the persistence worker must enter storage before the shutdown test");
+        return;
+    }
     std::promise<bool> completed;
     auto result = completed.get_future();
     std::jthread shuttingDown(
         [&] { completed.set_value(store->Shutdown(SettingsShutdownMode::Flush, 3, std::chrono::milliseconds(30))); });
-    storage->WaitForWrite();
     const auto returned = result.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
     Check(returned, "shutdown must not join a persistence worker blocked in storage");
     if (!returned) storage->ReleaseWrites();
     shuttingDown.join();
-    Check(!result.get(), "blocked final write must report incomplete shutdown");
+    Check(!result.get(), "a blocked write must report incomplete shutdown");
     Check(store->Snapshot().IsDirty, "a timed-out write must not report persistence success");
     store.reset();
     Check(released.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready,
@@ -1204,11 +1216,17 @@ void TestShutdownBudgetFencesLateWriteCompletion() {
     storage->BlockWrites();
     SettingsStore store({}, storage);
     static_cast<void>(store.SetLanguage(L"fr"));
+    // Establish the blocked writer before starting the short shutdown budget.
+    store.RequestFlush();
+    if (!storage->WaitForBlockedWrite()) {
+        storage->ReleaseWrites();
+        Check(false, "the persistence worker must enter storage before the shutdown test");
+        return;
+    }
     std::promise<bool> completed;
     auto result = completed.get_future();
     std::jthread shuttingDown(
         [&] { completed.set_value(store.Shutdown(SettingsShutdownMode::Flush, 1, std::chrono::milliseconds(30))); });
-    storage->WaitForWrite();
     const auto returned = result.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
     Check(returned, "a blocked write must not consume an unlimited shutdown budget");
     const auto before = store.Snapshot();
